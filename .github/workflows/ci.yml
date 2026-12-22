@@ -1,9 +1,17 @@
 name: CI
 
+# Pushes to dev are tested by release.yml, which calls this workflow and only
+# publishes the dev build once it has passed.
 on:
   pull_request:
+    # "edited" re-runs the target check when a PR is pointed at another branch.
+    types: [opened, synchronize, reopened, edited]
   push:
-    branches: [dev, main]
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -14,12 +22,28 @@ jobs:
     name: Windows build & tests
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      # Part of this job because it is the check the branch rules require.
+      - name: Pull request targets the right branch
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        shell: bash
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [[ "$SAME_REPO" == true && "$HEAD_REF" =~ ^(dev|release/.+|hotfix/.+)$ ]]; then
+            exit 0
+          fi
+          echo "::error::Only dev, release/* and hotfix/* may be merged into main. Change the base branch of this pull request to dev."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm

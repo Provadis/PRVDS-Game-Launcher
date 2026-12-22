@@ -8,7 +8,7 @@ Ein schneller, schlanker Game Launcher für Windows 10/11, gebaut mit Rust und T
 Er holt Spiele aus Steam, Epic, Ubisoft Connect, EA App, Battle.net und Riot in einen gemeinsamen „Game Space“,
 räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 
-[![CI](https://github.com/Provadis/PRVDS-Game-Launcher/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/Provadis/PRVDS-Game-Launcher/actions/workflows/ci.yml)
+[![CI](https://github.com/Provadis/PRVDS-Game-Launcher/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Provadis/PRVDS-Game-Launcher/actions/workflows/ci.yml)
 [![Windows installer](https://github.com/Provadis/PRVDS-Game-Launcher/actions/workflows/release.yml/badge.svg?branch=dev)](https://github.com/Provadis/PRVDS-Game-Launcher/actions/workflows/release.yml)
 [![Version](https://img.shields.io/github/package-json/v/Provadis/PRVDS-Game-Launcher/dev?label=version&color=8b9cff)](package.json)
 [![Dev-Build](https://img.shields.io/badge/dev--build-herunterladen-f0883e?logo=github)](https://github.com/Provadis/PRVDS-Game-Launcher/releases/tag/dev-latest)
@@ -170,7 +170,8 @@ Lokale Builds haben keinen Update-Schlüssel, deshalb ist die Update-Funktion do
 ### Branches und Beiträge
 
 Git Flow: Entwickelt wird auf `dev`, Releases gehen über `main`. Beide Branches sind geschützt und nehmen
-Änderungen nur per Pull Request mit grüner CI an. Issues und Pull Requests sind willkommen. Da es ein
+Änderungen nur per Pull Request mit grüner CI an. Pull Requests gehen nach `dev`. Nach `main` lässt die CI nur
+`dev`, `release/*` und `hotfix/*` durch. Issues und Pull Requests sind willkommen. Da es ein
 Hobbyprojekt ist, kann eine Antwort aber dauern.
 
 ### Versionen und Builds
@@ -180,10 +181,10 @@ und die CI prüft, dass beide übereinstimmen. Bis zur ersten stabilen Version z
 
 | Build | Auslöser | Datei | Veröffentlicht als |
 | --- | --- | --- | --- |
-| Dev | jeder Push auf `dev` | `PRVDS-Game-Launcher_0.5.0-dev.<Build-Nr.>_x64-setup.exe` | Pre-Release `dev-latest` (Kanal „Dev“) |
+| Dev | jeder Push auf `dev`, außer reine Doku-Änderungen | `PRVDS-Game-Launcher_0.5.0-dev.<Build-Nr.>_x64-setup.exe` | Pre-Release `dev-latest` (Kanal „Dev“) |
 | Release | Tag `v0.5.0` auf `main` | `PRVDS-Game-Launcher_0.5.0_x64-setup.exe` und `.msi` | Release `v0.5.0` (Kanal „Stabil“) |
 
-Der Installer-Workflow signiert die Update-Pakete. Dafür braucht das Repository das Secret
+Veröffentlicht wird erst, wenn auch die Tests grün sind. Der Installer-Workflow signiert die Update-Pakete. Dafür braucht das Repository das Secret
 `TAURI_SIGNING_PRIVATE_KEY` (plus `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) und die Variable `TAURI_UPDATER_PUBKEY`.
 Ohne sie entstehen weiterhin Installer als Artefakt, aber kein Release.
 
