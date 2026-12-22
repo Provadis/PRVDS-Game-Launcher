@@ -275,6 +275,12 @@ pub fn open(b: &Bookmark) -> Result<()> {
     imp::shell_open(&b.target, b.args.as_deref(), dir)
 }
 
+/// Starts a program the way the Windows Explorer would, so Windows can ask for
+/// admin rights.
+pub fn open_program(path: &Path, args: Option<&str>) -> Result<()> {
+    imp::shell_open(&path.to_string_lossy(), args, path.parent())
+}
+
 #[cfg(windows)]
 mod imp {
     use std::path::Path;

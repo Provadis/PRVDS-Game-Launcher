@@ -12,6 +12,7 @@ use launcher_core::bookmarks::{
 };
 use launcher_core::connectors::{self, CONNECTOR_PLATFORMS, InstalledGame};
 use launcher_core::desktop_icons::{self, IconPosition};
+use launcher_core::folders::{GameFolder, scan_folder};
 use launcher_core::importer::EntryState;
 use launcher_core::locate::locate;
 use launcher_core::model::{Collection, Game, GamePatch, GameSource, NewGame, Platform, Session};
@@ -225,33 +226,45 @@ pub struct LauncherCandidate {
     existing_id: Option<i64>,
 }
 
-/// All games installed in the given launchers (all when empty).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LauncherScan {
+    games: Vec<LauncherCandidate>,
+    /// Game folders that can't be read right now.
+    unreachable: Vec<String>,
+}
+
+fn game_folders(state: &AppState) -> CmdResult<Vec<GameFolder>> {
+    state.lib.lock().unwrap().game_folders().map_err(err)
+}
+
+/// All games installed in the given launchers (all when empty) and in the
+/// user's own folders.
 #[tauri::command]
-pub async fn scan_launchers(
-    app: AppHandle,
-    platforms: Vec<Platform>,
-) -> CmdResult<Vec<LauncherCandidate>> {
+pub async fn scan_launchers(app: AppHandle, platforms: Vec<Platform>) -> CmdResult<LauncherScan> {
     blocking(move || {
         let platforms = if platforms.is_empty() {
             CONNECTOR_PLATFORMS.to_vec()
         } else {
             platforms
         };
-        let found = connectors::scan(&platforms).games;
-        let games = app
-            .state::<AppState>()
-            .lib
-            .lock()
-            .unwrap()
-            .games()
-            .map_err(err)?;
-        Ok(found
-            .into_iter()
-            .map(|g| LauncherCandidate {
-                existing_id: connectors::match_existing(&g, &games).map(|x| x.id),
+        let state = app.state::<AppState>();
+        let scan = connectors::scan(&platforms, &game_folders(&state)?);
+        let games = state.lib.lock().unwrap().games().map_err(err)?;
+        let found = scan.games.into_iter().map(|mut g| {
+            let existing = connectors::match_existing(&g, &games);
+            if let Some(known) = existing {
+                g.adopt(known);
+            }
+            LauncherCandidate {
+                existing_id: existing.map(|x| x.id),
                 game: g,
-            })
-            .collect())
+            }
+        });
+        Ok(LauncherScan {
+            games: found.collect(),
+            unreachable: scan.unreachable,
+        })
     })
     .await
 }
@@ -264,45 +277,98 @@ pub fn import_launcher_games(
     state: State<AppState>,
     games: Vec<InstalledGame>,
 ) -> CmdResult<Vec<Game>> {
-    let lib = state.lib.lock().unwrap();
-    let existing = lib.games().map_err(err)?;
-    let mut out = Vec::new();
-    let mut new_ids = Vec::new();
-    for g in games {
-        let game = match connectors::match_existing(&g, &existing) {
-            Some(known) => lib
-                .fill_store_info(
-                    known.id,
-                    g.platform,
-                    &g.platform_id,
-                    g.install_dir.as_deref(),
-                    g.process_exe.as_deref(),
-                )
-                .map_err(err)?,
-            None => {
-                let (target, args) = g.launch_parts();
-                let added = lib
-                    .add_game(&NewGame {
-                        name: g.name.clone(),
-                        platform: Some(g.platform),
-                        platform_id: Some(g.platform_id.clone()),
-                        launch_target: Some(target),
-                        launch_args: args,
-                        install_dir: g.install_dir.clone(),
-                        process_exe: g.process_exe.clone(),
-                        source: GameSource::Connector,
-                        ..Default::default()
-                    })
-                    .map_err(err)?;
-                new_ids.push(added.id);
-                added
-            }
-        };
-        out.push(game);
-    }
-    drop(lib);
+    let imported = state
+        .lib
+        .lock()
+        .unwrap()
+        .import_found(&games)
+        .map_err(err)?;
+    let new_ids = imported
+        .iter()
+        .filter(|(_, new)| *new)
+        .map(|(g, _)| g.id)
+        .collect();
     std::thread::spawn(move || enrich_games(app, new_ids));
-    Ok(out)
+    Ok(imported.into_iter().map(|(g, _)| g).collect())
+}
+
+// ---- game folders -------------------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderStatus {
+    #[serde(flatten)]
+    folder: GameFolder,
+    /// False while the folder can't be read, e.g. its drive is not connected.
+    reachable: bool,
+    detected: Vec<Platform>,
+    games: usize,
+}
+
+/// The user's game folders with what is in them.
+#[tauri::command]
+pub async fn list_game_folders(app: AppHandle) -> CmdResult<Vec<FolderStatus>> {
+    blocking(move || {
+        let folders = game_folders(&app.state::<AppState>())?;
+        Ok(folders
+            .into_iter()
+            .map(|folder| {
+                let scan = scan_folder(&folder);
+                let reachable = scan.is_some();
+                let scan = scan.unwrap_or_default();
+                FolderStatus {
+                    folder,
+                    reachable,
+                    detected: scan.detected,
+                    games: scan.games.len(),
+                }
+            })
+            .collect())
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn add_game_folders(state: State<AppState>, paths: Vec<String>) -> CmdResult<()> {
+    let lib = state.lib.lock().unwrap();
+    for path in paths {
+        lib.add_game_folder(&path).map_err(err)?;
+    }
+    Ok(())
+}
+
+/// Games from the folder stay in the library.
+#[tauri::command]
+pub fn remove_game_folder(state: State<AppState>, id: i64) -> CmdResult<()> {
+    let lib = state.lib.lock().unwrap();
+    lib.delete_game_folder(id).map_err(err)
+}
+
+/// Corrects a folder's service (`None` = detect it). Returns the library
+/// games that changed with it.
+#[tauri::command]
+pub async fn set_folder_platform(
+    app: AppHandle,
+    id: i64,
+    platform: Option<Platform>,
+) -> CmdResult<Vec<Game>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let old = game_folders(&state)?
+            .into_iter()
+            .find(|f| f.id == id)
+            .ok_or("Ordner nicht gefunden")?;
+        let new = GameFolder {
+            platform,
+            ..old.clone()
+        };
+        let before = scan_folder(&old).unwrap_or_default().games;
+        let after = scan_folder(&new).unwrap_or_default().games;
+        let lib = state.lib.lock().unwrap();
+        lib.set_folder_platform(id, platform).map_err(err)?;
+        lib.follow_folder_platform(&before, &after).map_err(err)
+    })
+    .await
 }
 
 #[derive(Serialize)]
@@ -320,8 +386,8 @@ pub struct SyncReport {
 #[tauri::command]
 pub async fn sync_launchers(app: AppHandle) -> CmdResult<SyncReport> {
     blocking(move || {
-        let scan = connectors::scan(&CONNECTOR_PLATFORMS);
         let state = app.state::<AppState>();
+        let scan = connectors::scan(&CONNECTOR_PLATFORMS, &game_folders(&state)?);
         let lib = state.lib.lock().unwrap();
         let games = lib.games().map_err(err)?;
         let mut report = SyncReport {
@@ -666,7 +732,13 @@ fn start(game: &Game) -> CmdResult<()> {
     if let Some(dir) = Path::new(target).parent() {
         cmd.current_dir(dir);
     }
-    cmd.spawn().map(|_| ()).map_err(err)
+    match cmd.spawn() {
+        // ERROR_ELEVATION_REQUIRED: only the shell can ask for admin rights.
+        Err(e) if e.raw_os_error() == Some(740) => {
+            bookmarks::open_program(Path::new(target), game.launch_args.as_deref()).map_err(err)
+        }
+        other => other.map(|_| ()).map_err(err),
+    }
 }
 
 /// Splits a command line into arguments, keeping "quoted parts" together.

@@ -326,6 +326,8 @@ mod tests {
     fn finds_epic_game() {
         let installed = [InstalledGame {
             platform: Platform::Epic,
+            store_platform: None,
+            exes: Vec::new(),
             platform_id: "fn:4fe75bbc:Fortnite".into(),
             name: "Fortnite".into(),
             install_dir: Some(r"C:\Program Files\Epic Games\Fortnite".into()),

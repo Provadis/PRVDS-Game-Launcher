@@ -11,6 +11,7 @@ pub mod connectors;
 pub mod desktop_icons;
 pub mod epic;
 pub mod error;
+pub mod folders;
 pub mod importer;
 pub mod library;
 pub mod locate;

@@ -109,7 +109,7 @@ impl ArtClient {
     }
 
     fn steam_id(game: &Game) -> Option<&str> {
-        (game.platform == Platform::Steam)
+        (game.store() == Platform::Steam)
             .then_some(game.platform_id.as_deref())
             .flatten()
     }
@@ -136,7 +136,7 @@ impl ArtClient {
             steam(appid, &mut out);
             return out;
         }
-        if game.platform == Platform::Epic {
+        if game.store() == Platform::Epic {
             out.extend(self.epic_art(game, kind));
             if !all && !out.is_empty() {
                 out.truncate(1);

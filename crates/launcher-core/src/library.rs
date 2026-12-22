@@ -7,10 +7,12 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::boards::{Board, BoardField, BoardLayout, normalize_background, normalize_fields};
 use crate::bookmarks::{Bookmark, BookmarkInput, BookmarkKind};
+use crate::connectors::{InstalledGame, match_existing};
 use crate::error::{Error, Result};
+use crate::folders::GameFolder;
 use crate::model::{Collection, Game, GamePatch, GameSource, NewGame, Platform, Session};
 use crate::query::{SavedView, ViewDefinition};
-use crate::util::now;
+use crate::util::{now, path_starts_with};
 
 const MIGRATIONS: &[&str] = &[
     r#"
@@ -101,6 +103,15 @@ CREATE TABLE bookmarks (
 CREATE INDEX bookmarks_game ON bookmarks(game_id);
 ALTER TABLE games ADD COLUMN launch_with_bookmarks INTEGER NOT NULL DEFAULT 0;
 "#,
+    // 0.6: the user's own game folders and corrected services.
+    r#"
+CREATE TABLE game_folders (
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL,
+    platform TEXT
+);
+ALTER TABLE games ADD COLUMN store_platform TEXT;
+"#,
 ];
 
 /// A game's id with the clues for spotting its process.
@@ -118,7 +129,7 @@ pub struct Library {
 const GAME_COLUMNS: &str = "id, name, platform, platform_id, shortcut_path, original_path, journal_id, \
     launch_target, install_dir, process_exe, cover_path, hero_path, added_at, last_played, play_count, \
     playtime_secs, favorite, hidden, genre, release_year, developer, summary, launch_args, source, installed, \
-    launch_with_bookmarks";
+    launch_with_bookmarks, store_platform";
 
 const BOOKMARK_COLUMNS: &str = "id, name, kind, target, args, enabled";
 
@@ -138,6 +149,9 @@ fn game_from_row(row: &Row) -> rusqlite::Result<Game> {
         id: row.get(0)?,
         name: row.get(1)?,
         platform: Platform::parse(&row.get::<_, String>(2)?),
+        store_platform: row
+            .get::<_, Option<String>>(26)?
+            .map(|p| Platform::parse(&p)),
         platform_id: row.get(3)?,
         shortcut_path: row.get(4)?,
         original_path: row.get(5)?,
@@ -199,8 +213,8 @@ impl Library {
     pub fn add_game(&self, g: &NewGame) -> Result<Game> {
         self.conn.execute(
             "INSERT INTO games (name, platform, platform_id, shortcut_path, original_path, journal_id, \
-             launch_target, install_dir, process_exe, added_at, launch_args, source) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             launch_target, install_dir, process_exe, added_at, launch_args, source, store_platform) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 g.name,
                 g.platform.unwrap_or(Platform::Other).as_str(),
@@ -213,7 +227,8 @@ impl Library {
                 g.process_exe,
                 now(),
                 g.launch_args,
-                g.source.as_str()
+                g.source.as_str(),
+                g.store_platform.map(Platform::as_str)
             ],
         )?;
         self.game(self.conn.last_insert_rowid())
@@ -244,19 +259,22 @@ impl Library {
     }
 
     /// Fills in store data a launcher knows and the game lacks (a desktop
-    /// import without platform id, say). Never overwrites what is set.
+    /// import without platform id, say). Never overwrites what is set, nor a
+    /// service the user picked.
     pub fn fill_store_info(
         &self,
         id: i64,
         platform: Platform,
-        platform_id: &str,
+        platform_id: Option<&str>,
         install_dir: Option<&str>,
         process_exe: Option<&str>,
     ) -> Result<Game> {
         self.conn.execute(
             "UPDATE games SET \
-               platform = CASE WHEN platform = 'other' THEN ?2 ELSE platform END, \
-               platform_id = COALESCE(platform_id, ?3), \
+               platform = CASE WHEN platform = 'other' AND store_platform IS NULL THEN ?2 ELSE platform END, \
+               store_platform = CASE WHEN store_platform = 'other' THEN NULLIF(?2, platform) ELSE store_platform END, \
+               platform_id = CASE WHEN COALESCE(store_platform, platform) IN ('other', ?2) \
+                 THEN COALESCE(platform_id, ?3) ELSE platform_id END, \
                install_dir = COALESCE(install_dir, ?4), \
                process_exe = COALESCE(process_exe, ?5), \
                installed = 1 \
@@ -264,6 +282,132 @@ impl Library {
             params![id, platform.as_str(), platform_id, install_dir, process_exe],
         )?;
         self.game(id)
+    }
+
+    /// Adds games found in launchers and folders. Games that are already there
+    /// (e.g. from a desktop shortcut) only get missing store data filled in;
+    /// those from a folder also take over the picked service and exe. The flag
+    /// says whether a game is new.
+    pub fn import_found(&self, found: &[InstalledGame]) -> Result<Vec<(Game, bool)>> {
+        let existing = self.games()?;
+        let mut out = Vec::new();
+        for f in found {
+            let (target, args) = f.launch_parts();
+            let Some(known) = match_existing(f, &existing) else {
+                let added = self.add_game(&NewGame {
+                    name: f.name.clone(),
+                    platform: Some(f.platform),
+                    store_platform: f.store_platform,
+                    platform_id: f.store_id().map(Into::into),
+                    launch_target: Some(target),
+                    launch_args: args,
+                    install_dir: f.install_dir.clone(),
+                    process_exe: f.process_exe.clone(),
+                    source: GameSource::Connector,
+                    ..Default::default()
+                })?;
+                out.push((added, true));
+                continue;
+            };
+            let mut game = self.fill_store_info(
+                known.id,
+                f.store(),
+                f.store_id(),
+                f.install_dir.as_deref(),
+                f.process_exe.as_deref(),
+            )?;
+            let own_exe = game.source == GameSource::Connector
+                && game
+                    .launch_target
+                    .as_deref()
+                    .is_none_or(|t| !t.contains("://"));
+            if f.is_loose() && own_exe {
+                self.conn.execute(
+                    "UPDATE games SET launch_target = ?2, launch_args = ?3, install_dir = ?4, \
+                     process_exe = ?5 WHERE id = ?1",
+                    params![game.id, target, args, f.install_dir, f.process_exe],
+                )?;
+                let patch = GamePatch {
+                    platform: Some(f.platform),
+                    ..Default::default()
+                };
+                game = self.update_game(game.id, &patch)?;
+            }
+            out.push((game, false));
+        }
+        Ok(out)
+    }
+
+    // ---- game folders ------------------------------------------------------
+
+    pub fn game_folders(&self) -> Result<Vec<GameFolder>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, path, platform FROM game_folders ORDER BY id")?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(GameFolder {
+                    id: r.get(0)?,
+                    path: r.get(1)?,
+                    platform: r.get::<_, Option<String>>(2)?.map(|p| Platform::parse(&p)),
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Adds a folder; one that is already there stays as it is.
+    pub fn add_game_folder(&self, path: &str) -> Result<()> {
+        let same =
+            |f: &GameFolder| path_starts_with(&f.path, path) && path_starts_with(path, &f.path);
+        if !self.game_folders()?.iter().any(same) {
+            self.conn
+                .execute("INSERT INTO game_folders (path) VALUES (?1)", [path])?;
+        }
+        Ok(())
+    }
+
+    /// Picks the service of a folder's games; `None` = detect it.
+    pub fn set_folder_platform(&self, id: i64, platform: Option<Platform>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE game_folders SET platform = ?2 WHERE id = ?1",
+            params![id, platform.map(Platform::as_str)],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_game_folder(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM game_folders WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// After a folder's service changed: library games that still carry the
+    /// service they had in `before` get the one in `after`. Games the user
+    /// corrected one by one keep theirs.
+    pub fn follow_folder_platform(
+        &self,
+        before: &[InstalledGame],
+        after: &[InstalledGame],
+    ) -> Result<Vec<Game>> {
+        let games = self.games()?;
+        let mut changed = Vec::new();
+        for (old, new) in before.iter().zip(after) {
+            if !old.is_loose() || old.platform == new.platform {
+                continue;
+            }
+            if let Some(g) = match_existing(old, &games)
+                && g.source == GameSource::Connector
+                && g.platform == old.platform
+            {
+                let patch = GamePatch {
+                    platform: Some(new.platform),
+                    ..Default::default()
+                };
+                changed.push(self.update_game(g.id, &patch)?);
+            }
+        }
+        Ok(changed)
     }
 
     pub fn game(&self, id: i64) -> Result<Game> {
@@ -359,6 +503,13 @@ impl Library {
             tx.execute(
                 "UPDATE games SET name = ?1 WHERE id = ?2",
                 params![name, id],
+            )?;
+        }
+        if let Some(platform) = p.platform {
+            tx.execute(
+                "UPDATE games SET platform = ?1, \
+                 store_platform = NULLIF(COALESCE(store_platform, platform), ?1) WHERE id = ?2",
+                params![platform.as_str(), id],
             )?;
         }
         set!(p.favorite, "favorite");
@@ -836,7 +987,7 @@ mod tests {
             .fill_store_info(
                 desk.id,
                 Platform::Battlenet,
-                "Fen",
+                Some("Fen"),
                 Some("C:/other"),
                 Some("Diablo IV.exe"),
             )
@@ -1072,5 +1223,115 @@ mod tests {
         lib.delete_board(board.id).unwrap();
         assert!(lib.boards().unwrap().is_empty());
         assert!(lib.save_board(&board).is_err());
+    }
+
+    fn found(platform: Platform, id: &str, dir: &str, loose: bool) -> InstalledGame {
+        let exe = format!("{dir}/foo.exe");
+        InstalledGame {
+            platform,
+            store_platform: None,
+            platform_id: id.into(),
+            name: "Foo".into(),
+            install_dir: Some(dir.into()),
+            launch: crate::connectors::Launch::Exe {
+                path: exe.clone(),
+                args: String::new(),
+            },
+            process_exe: Some("foo.exe".into()),
+            exes: if loose { vec![exe] } else { vec![] },
+        }
+    }
+
+    #[test]
+    fn folders_and_corrections_survive_a_restart() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("library.db");
+        let mut g = found(Platform::Other, "dir:d:\\games\\foo", "D:/Games/Foo", true);
+        {
+            let lib = Library::open(&db).unwrap();
+            lib.add_game_folder("D:\\Games").unwrap();
+            lib.add_game_folder("d:/games/").unwrap();
+            let id = lib.game_folders().unwrap()[0].id;
+            lib.set_folder_platform(id, Some(Platform::Ea)).unwrap();
+            g.relabel(Platform::Epic);
+            let added = lib.import_found(std::slice::from_ref(&g)).unwrap();
+            assert!(added[0].1);
+            assert_eq!(added[0].0.platform_id, None);
+        }
+        let lib = Library::open(&db).unwrap();
+        let folders = lib.game_folders().unwrap();
+        assert_eq!(folders.len(), 1);
+        assert_eq!(folders[0].platform, Some(Platform::Ea));
+        // A new scan detects it as "other" again: same game, still Epic.
+        let game = lib.games().unwrap().remove(0);
+        assert_eq!(game.platform, Platform::Epic);
+        assert_eq!(game.store(), Platform::Other);
+        let rescan = found(Platform::Other, "dir:d:\\games\\foo", "D:/Games/Foo", true);
+        assert_eq!(match_existing(&rescan, &[game]).map(|g| g.id), Some(1));
+
+        // Another exe picked in a second import is taken over.
+        g.launch = crate::connectors::Launch::Exe {
+            path: "D:/Games/Foo/other.exe".into(),
+            args: String::new(),
+        };
+        let again = lib.import_found(&[g]).unwrap();
+        assert!(!again[0].1);
+        assert_eq!(
+            again[0].0.launch_target.as_deref(),
+            Some("D:/Games/Foo/other.exe")
+        );
+        lib.delete_game_folder(folders[0].id).unwrap();
+        assert!(lib.game_folders().unwrap().is_empty());
+        assert_eq!(lib.games().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn corrected_service_is_kept_when_a_launcher_finds_the_game() {
+        let lib = Library::open_in_memory().unwrap();
+        let g = found(Platform::Steam, "7", "D:/Foo", false);
+        let id = lib.import_found(std::slice::from_ref(&g)).unwrap()[0].0.id;
+        let to = |p| GamePatch {
+            platform: Some(p),
+            ..Default::default()
+        };
+        lib.update_game(id, &to(Platform::Epic)).unwrap();
+        let game = lib.update_game(id, &to(Platform::Other)).unwrap();
+        assert_eq!(game.store_platform, Some(Platform::Steam));
+        let (game, new) = lib.import_found(&[g]).unwrap().remove(0);
+        assert!(!new);
+        assert_eq!(game.platform, Platform::Other);
+        // Back to what was detected: no correction any more.
+        let game = lib.update_game(id, &to(Platform::Steam)).unwrap();
+        assert_eq!(game.store_platform, None);
+    }
+
+    #[test]
+    fn library_games_follow_their_folder() {
+        let lib = Library::open_in_memory().unwrap();
+        let foo = found(Platform::Other, "dir:d:\\foo", "D:/Foo", true);
+        let mut bar = found(Platform::Other, "dir:d:\\bar", "D:/Bar", true);
+        bar.name = "Bar".into();
+        let before = [foo, bar];
+        let ids: Vec<i64> = lib
+            .import_found(&before)
+            .unwrap()
+            .iter()
+            .map(|(g, _)| g.id)
+            .collect();
+        let patch = GamePatch {
+            platform: Some(Platform::Ea),
+            ..Default::default()
+        };
+        lib.update_game(ids[1], &patch).unwrap();
+        let mut after = before.clone();
+        after.iter_mut().for_each(|g| g.relabel(Platform::Epic));
+        let changed = lib.follow_folder_platform(&before, &after).unwrap();
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].id, ids[0]);
+        assert_eq!(changed[0].platform, Platform::Epic);
+        // And back to automatic.
+        let changed = lib.follow_folder_platform(&after, &before).unwrap();
+        assert_eq!(changed[0].platform, Platform::Other);
+        assert_eq!(changed[0].store_platform, None);
     }
 }

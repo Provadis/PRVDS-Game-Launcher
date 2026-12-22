@@ -3,13 +3,21 @@
   import { untrack } from "svelte";
   import { api } from "$lib/api";
   import { app } from "$lib/state.svelte";
-  import type { Game } from "$lib/types";
+  import { platformLabel, PLATFORMS, type Game, type Platform } from "$lib/types";
 
   let { game }: { game: Game } = $props();
   // Editable copies; the detail page is re-created per game.
   let dir = $state(untrack(() => game.installDir ?? ""));
   let exe = $state(untrack(() => game.processExe ?? ""));
   let dirty = $derived(dir !== (game.installDir ?? "") || exe !== (game.processExe ?? ""));
+
+  async function changePlatform(platform: Platform) {
+    try {
+      app.upsert(await api.updateGame(game.id, { platform }));
+    } catch (err) {
+      app.error(err);
+    }
+  }
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
@@ -24,6 +32,14 @@
 
 <form class="panel" onsubmit={save}>
   <h2>{t("Details")}</h2>
+  <label>
+    <span>{t("Dienst")}</span>
+    <select class="input" value={game.platform} onchange={(e) => changePlatform(e.currentTarget.value as Platform)}>
+      {#each PLATFORMS as p (p.id)}
+        <option value={p.id}>{platformLabel(p.id)}{p.id === (game.storePlatform ?? game.platform) ? ` (${t("erkannt")})` : ""}</option>
+      {/each}
+    </select>
+  </label>
   <dl>
     <dt>{t("Start über")}</dt>
     <dd>{game.launchTarget ?? game.shortcutPath}</dd>
