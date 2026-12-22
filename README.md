@@ -51,6 +51,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | 🧩 **Boards** | Eigene Startseiten zum Selbst-Anordnen: Felder mit Titel, Spiele per Drag & Drop auf Plätze, Lücken inklusive. Felder können eine Sammlung automatisch zeigen, sich farblich an ihre Cover anpassen und horizontal scrollen. Ein Board lässt sich als Startseite festlegen. |
 | 🌌 **Hintergründe** | Jedes Board kann einen Hintergrund haben: eingebaute, teils animierte Szenen (Aurora, Synthwave, Ozean …) oder ein eigenes Bild oder Video, mit Ausrichtung und Abdunkeln. |
 | ⚡ **Schnellstart** | <kbd>Strg</kbd> + <kbd>K</kbd> öffnet eine Suche wie Spotlight. Ein paar Buchstaben oder Kürzel wie `bg3` tippen, <kbd>Enter</kbd> drücken, Spiel läuft. |
+| 🔖 **Bookmarks** | Guides, Karten oder Programme pro Spiel hinterlegen. Auf Wunsch öffnen sie sich zuerst, 5 Sekunden später startet das Spiel. |
 | ⏱️ **Spielzeit** | Erkennt, wann ein Spiel läuft, auch wenn es über Steam, eine Verknüpfung oder schon vor der App gestartet wurde. Zeigt Sitzungen und einen 30-Tage-Verlauf. |
 | 🖼️ **Cover und Infos** | Offizielle Store-Bilder von Steam und Epic, dazu optional IGDB und SteamGridDB. Eigene Bilder gehen per Klick oder Drag & Drop. |
 | 📁 **Sammlungen und Ansichten** | Sammlungen per Drag & Drop, gespeicherte Ansichten mit Filter, Sortierung und Layout. |

@@ -27,6 +27,13 @@ pub fn spawn(app: AppHandle) {
                 .unwrap()
                 .process_hints()
                 .unwrap_or_default();
+            let helpers = state
+                .lib
+                .lock()
+                .unwrap()
+                .bookmark_programs()
+                .unwrap_or_default();
+            state.tracker.lock().unwrap().set_helpers(helpers);
             state
                 .tracker
                 .lock()

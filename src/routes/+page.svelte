@@ -5,7 +5,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { app } from "$lib/state.svelte";
-  import type { Game, TrackerEvent } from "$lib/types";
+  import type { Game, LaunchProgress, TrackerEvent } from "$lib/types";
   import Sidebar from "$lib/components/Sidebar.svelte";
   import Library from "$lib/components/Library.svelte";
   import GameDetail from "$lib/components/GameDetail.svelte";
@@ -14,6 +14,7 @@
   import BoardView from "$lib/components/BoardView.svelte";
   import Settings from "$lib/components/Settings.svelte";
   import Toasts from "$lib/components/Toasts.svelte";
+  import LaunchCountdown from "$lib/components/LaunchCountdown.svelte";
   import QuickLaunch from "$lib/components/QuickLaunch.svelte";
   import { checkOnStart } from "$lib/updates";
   import { syncOnStart } from "$lib/launchers";
@@ -33,6 +34,10 @@
     setTimeout(checkOnStart, 3000);
     const unlisten = [
       listen<Game>("game-updated", (e) => app.upsert(e.payload)),
+      listen<LaunchProgress | null>("launch-progress", (e) => app.setLaunchProgress(e.payload)),
+      listen<{ name: string; error: string }>("bookmark-failed", (e) =>
+        app.toast(t("„{name}“ konnte nicht geöffnet werden: {error}", e.payload), "error"),
+      ),
       listen<TrackerEvent>("tracker", (e) => {
         const ev = e.payload;
         const name = app.byId.get(ev.gameId)?.name ?? t("Spiel");
@@ -117,6 +122,7 @@
   {/if}
 </div>
 <Toasts />
+{#if app.launching}<LaunchCountdown {...app.launching} />{/if}
 {#if app.quickOpen}<QuickLaunch />{/if}
 
 <style>

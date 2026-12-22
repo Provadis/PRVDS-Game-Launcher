@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::bookmarks::Bookmark;
+
 /// Store/launcher a game belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
@@ -130,6 +132,10 @@ pub struct Game {
     pub summary: Option<String>,
     pub tags: Vec<String>,
     pub collections: Vec<i64>,
+    /// Links and programs that can open before the game starts.
+    pub bookmarks: Vec<Bookmark>,
+    /// Whether a normal start opens the bookmarks first.
+    pub launch_with_bookmarks: bool,
 }
 
 /// Data needed to add a game.
@@ -165,6 +171,7 @@ pub struct GamePatch {
     pub release_year: Option<Option<i32>>,
     pub developer: Option<Option<String>>,
     pub summary: Option<Option<String>>,
+    pub launch_with_bookmarks: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

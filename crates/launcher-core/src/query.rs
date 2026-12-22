@@ -239,6 +239,8 @@ mod tests {
             summary: None,
             tags: vec![],
             collections: vec![],
+            bookmarks: Vec::new(),
+            launch_with_bookmarks: false,
         }
     }
 

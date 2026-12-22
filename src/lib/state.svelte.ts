@@ -1,5 +1,5 @@
 import { api } from "./api";
-import { emptyQuery, type Board, type Collection, type Game, type GameQuery, type Layout, type SavedView } from "./types";
+import { emptyQuery, type Board, type Collection, type Game, type GameQuery, type LaunchProgress, type Layout, type SavedView } from "./types";
 import { t } from "./i18n.svelte";
 
 export type Screen =
@@ -44,6 +44,8 @@ class AppState {
   toasts = $state<Toast[]>([]);
   /** Quick launch search (Ctrl+K). */
   quickOpen = $state(false);
+  /** Bookmarks are opening (`startsAt` null) or the game is about to start. */
+  launching = $state<{ gameId: number; startsAt: number | null } | null>(null);
 
   visible = $derived(this.visibleIds.map((id) => this.byId.get(id)).filter((g): g is Game => !!g));
 
@@ -154,16 +156,39 @@ class AppState {
   }
 
   error(e: unknown) {
-    this.toast(typeof e === "string" ? e : e instanceof Error ? e.message : String(e), "error");
+    this.toast(typeof e === "string" ? t(e) : e instanceof Error ? e.message : String(e), "error");
   }
 
-  async launch(id: number) {
+  /** Starts a game. Without `withBookmarks` the game's own default applies. */
+  async launch(id: number, withBookmarks: boolean | null = null) {
+    // A second click during the countdown must not start anything else.
+    if (this.launching) return;
     try {
-      this.upsert(await api.launchGame(id));
-      this.toast(t("{name} wird gestartet", { name: this.byId.get(id)?.name ?? t("Spiel") }));
+      const game = await api.launchGame(id, withBookmarks);
+      if (!game) {
+        this.toast(t("Start abgebrochen"));
+        return;
+      }
+      this.upsert(game);
+      this.toast(t("{name} wird gestartet", { name: game.name }));
     } catch (e) {
       this.error(e);
     }
+  }
+
+  async cancelLaunch() {
+    try {
+      await api.cancelLaunch();
+    } catch (e) {
+      this.error(e);
+    }
+  }
+
+  setLaunchProgress(p: LaunchProgress | null) {
+    this.launching = p && {
+      gameId: p.gameId,
+      startsAt: p.startsInMs === null ? null : Date.now() + p.startsInMs,
+    };
   }
 }
 
