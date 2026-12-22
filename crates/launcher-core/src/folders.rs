@@ -12,7 +12,9 @@ use crate::connectors::{
     InstalledGame, Launch, battlenet_code, ea_content_id, ea_exe_from_installerdata,
     steam_library_games,
 };
+use crate::locate::riot_product_info;
 use crate::model::Platform;
+use crate::scanner::launcher_exe_platform;
 use crate::util::{file_name_of, normalize_name, path_starts_with};
 
 /// A folder set up by the user.
@@ -23,6 +25,13 @@ pub struct GameFolder {
     pub path: String,
     /// Service picked by the user; `None` = detect it.
     pub platform: Option<Platform>,
+}
+
+/// What the user corrected for one found game before importing it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Choice {
+    pub platform: Option<Platform>,
+    pub exe: Option<String>,
 }
 
 /// What a folder contains.
@@ -118,6 +127,14 @@ const PART_NAMES: &[&str] = &[
     "steamapps",
     "system volume information",
     "windowsapps",
+    "windows",
+    "windows.old",
+    "users",
+    "programdata",
+    "program files",
+    "program files (x86)",
+    "recovery",
+    "perflogs",
 ];
 
 fn is_part(dir: &Path) -> bool {
@@ -137,17 +154,24 @@ fn collect(dir: &Path, depth: usize, out: &mut Vec<InstalledGame>) {
     let steamapps = dir.join("steamapps");
     if steamapps.is_dir() {
         out.extend(steam_library_games(&steamapps));
-        if dir.join("steam.exe").is_file() {
-            return;
+    }
+    if is_store_launcher(dir) {
+        // Ubisoft Connect keeps its games in a folder of its own.
+        let games = dir.join("games");
+        if depth < MAX_NESTING && games.is_dir() {
+            collect(&games, depth + 1, out);
         }
+        return;
     }
     for sub in subdirs(dir) {
         let steam_library = sub.join("steamapps").is_dir();
         if is_part(&sub) && !steam_library {
             continue;
         }
-        let nested =
-            depth < MAX_NESTING && (steam_library || (!looks_like_game(&sub) && holds_games(&sub)));
+        let nested = depth < MAX_NESTING
+            && (steam_library
+                || is_store_launcher(&sub)
+                || (!looks_like_game(&sub) && holds_games(&sub)));
         if nested {
             collect(&sub, depth + 1, out);
         } else {
@@ -156,8 +180,18 @@ fn collect(dir: &Path, depth: usize, out: &mut Vec<InstalledGame>) {
     }
 }
 
+/// Whether a store's own launcher is installed here.
+fn is_store_launcher(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| launcher_exe_platform(&e.file_name().to_string_lossy()).is_some())
+    })
+}
+
 fn is_single_game(dir: &Path) -> bool {
     !dir.join("steamapps").is_dir()
+        && !is_store_launcher(dir)
         && (marker(dir).is_some() || (looks_like_game(dir) && !holds_games(dir)))
 }
 
@@ -203,6 +237,11 @@ fn read_game(dir: &Path) -> Option<InstalledGame> {
         .or_else(|| in_riot_folder().then_some(Platform::Riot))
         .unwrap_or(Platform::Other);
     let install_dir = dir.to_string_lossy().into_owned();
+    if platform == Platform::Riot
+        && let Some(game) = riot_game(dir)
+    {
+        return Some(game);
+    }
 
     if platform == Platform::Battlenet
         && let Some(code) = battlenet_code(&name)
@@ -252,6 +291,28 @@ fn read_game(dir: &Path) -> Option<InstalledGame> {
             args: String::new(),
         },
         exes,
+    })
+}
+
+/// Riot games only start through the Riot Client installed next to them.
+fn riot_game(dir: &Path) -> Option<InstalledGame> {
+    let (product, process) = ["valorant", "league_of_legends"].iter().find_map(|p| {
+        let (folder, process) = riot_product_info(p)?;
+        is_named(dir, folder).then_some((*p, process))
+    })?;
+    let client = dir.parent()?.join("Riot Client/RiotClientServices.exe");
+    client.is_file().then(|| InstalledGame {
+        platform: Platform::Riot,
+        store_platform: None,
+        platform_id: product.to_string(),
+        name: name_of(dir),
+        install_dir: Some(dir.to_string_lossy().into_owned()),
+        launch: Launch::Exe {
+            path: native(&client.to_string_lossy().replace('/', "\\")),
+            args: format!("--launch-product={product} --launch-patchline=live"),
+        },
+        process_exe: Some(process.to_string()),
+        exes: Vec::new(),
     })
 }
 
@@ -382,7 +443,9 @@ fn game_exes(dir: &Path) -> Vec<(PathBuf, u64)> {
         .flatten()
         .filter(|e| {
             let name = e.file_name().to_string_lossy().to_lowercase();
-            name.ends_with(".exe") && !HELPER_EXES.iter().any(|h| name.contains(h))
+            name.ends_with(".exe")
+                && launcher_exe_platform(&name).is_none()
+                && !HELPER_EXES.iter().any(|h| name.contains(h))
         })
         .filter_map(|e| {
             let meta = std::fs::metadata(e.path()).ok()?;
@@ -547,6 +610,25 @@ mod tests {
         // Found one level down as well, but games Steam removed are not.
         assert_eq!(names(&t.scan("", None)).len(), 2);
         assert!(t.scan("lib/steamapps/common/Old", None).games.is_empty());
+    }
+
+    #[test]
+    fn store_launchers_and_system_folders_are_no_games() {
+        let t = Tree::new(&[
+            "Riot Games/Riot Client/RiotClientServices.exe",
+            "Riot Games/VALORANT/live/VALORANT.exe",
+            "Ubisoft Game Launcher/UbisoftConnect.exe",
+            "Ubisoft Game Launcher/games/Anno/anno.exe",
+            "Program Files/7-Zip/7z.exe",
+            "Users/x/tool.exe",
+        ]);
+        let s = t.scan("", None);
+        assert_eq!(
+            names(&s),
+            [("VALORANT", Platform::Riot), ("Anno", Platform::Other)]
+        );
+        assert_eq!(exe(&s.games[0]), "RiotClientServices.exe");
+        assert_eq!(s.games[0].store_id(), Some("valorant"));
     }
 
     #[test]

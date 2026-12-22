@@ -250,11 +250,19 @@ pub async fn scan_launchers(app: AppHandle, platforms: Vec<Platform>) -> CmdResu
         };
         let state = app.state::<AppState>();
         let scan = connectors::scan(&platforms, &game_folders(&state)?);
-        let games = state.lib.lock().unwrap().games().map_err(err)?;
+        let (games, choices) = {
+            let lib = state.lib.lock().unwrap();
+            (
+                lib.games().map_err(err)?,
+                lib.folder_choices().map_err(err)?,
+            )
+        };
         let found = scan.games.into_iter().map(|mut g| {
             let existing = connectors::match_existing(&g, &games);
             if let Some(known) = existing {
                 g.adopt(known);
+            } else if let Some(choice) = choices.get(&g.platform_id).filter(|_| g.is_loose()) {
+                g.choose(choice);
             }
             LauncherCandidate {
                 existing_id: existing.map(|x| x.id),
@@ -342,6 +350,20 @@ pub fn add_game_folders(state: State<AppState>, paths: Vec<String>) -> CmdResult
 pub fn remove_game_folder(state: State<AppState>, id: i64) -> CmdResult<()> {
     let lib = state.lib.lock().unwrap();
     lib.delete_game_folder(id).map_err(err)
+}
+
+/// Remembers what the user corrected for a found game that is not imported
+/// yet. `None` leaves that part as it is.
+#[tauri::command]
+pub fn save_folder_choice(
+    state: State<AppState>,
+    game: String,
+    platform: Option<Platform>,
+    exe: Option<String>,
+) -> CmdResult<()> {
+    let lib = state.lib.lock().unwrap();
+    lib.save_folder_choice(&game, platform, exe.as_deref())
+        .map_err(err)
 }
 
 /// Corrects a folder's service (`None` = detect it). Returns the library

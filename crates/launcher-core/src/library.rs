@@ -1,6 +1,6 @@
 //! SQLite backed game library.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -9,7 +9,7 @@ use crate::boards::{Board, BoardField, BoardLayout, normalize_background, normal
 use crate::bookmarks::{Bookmark, BookmarkInput, BookmarkKind};
 use crate::connectors::{InstalledGame, match_existing};
 use crate::error::{Error, Result};
-use crate::folders::GameFolder;
+use crate::folders::{Choice, GameFolder, process_exe_of};
 use crate::model::{Collection, Game, GamePatch, GameSource, NewGame, Platform, Session};
 use crate::query::{SavedView, ViewDefinition};
 use crate::util::{now, path_starts_with};
@@ -109,6 +109,11 @@ CREATE TABLE game_folders (
     id INTEGER PRIMARY KEY,
     path TEXT NOT NULL,
     platform TEXT
+);
+CREATE TABLE folder_choices (
+    game TEXT PRIMARY KEY,
+    platform TEXT,
+    exe TEXT
 );
 ALTER TABLE games ADD COLUMN store_platform TEXT;
 "#,
@@ -382,6 +387,41 @@ impl Library {
         Ok(())
     }
 
+    /// Corrections for found games that are not imported yet, by the
+    /// `platform_id` of the find.
+    pub fn folder_choices(&self) -> Result<HashMap<String, Choice>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT game, platform, exe FROM folder_choices")?;
+        let rows = stmt
+            .query_map([], |r| {
+                let platform: Option<String> = r.get(1)?;
+                let choice = Choice {
+                    platform: platform.map(|p| Platform::parse(&p)),
+                    exe: r.get(2)?,
+                };
+                Ok((r.get(0)?, choice))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Remembers a correction. `None` leaves that part as it is.
+    pub fn save_folder_choice(
+        &self,
+        game: &str,
+        platform: Option<Platform>,
+        exe: Option<&str>,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO folder_choices (game, platform, exe) VALUES (?1, ?2, ?3) \
+             ON CONFLICT (game) DO UPDATE SET platform = COALESCE(?2, platform), \
+             exe = COALESCE(?3, exe)",
+            params![game, platform.map(Platform::as_str), exe],
+        )?;
+        Ok(())
+    }
+
     /// After a folder's service changed: library games that still carry the
     /// service they had in `before` get the one in `after`. Games the user
     /// corrected one by one keep theirs.
@@ -510,6 +550,13 @@ impl Library {
                 "UPDATE games SET platform = ?1, \
                  store_platform = NULLIF(COALESCE(store_platform, platform), ?1) WHERE id = ?2",
                 params![platform.as_str(), id],
+            )?;
+        }
+        if let Some(exe) = &p.launch_exe {
+            tx.execute(
+                "UPDATE games SET launch_target = ?1, launch_args = NULL, process_exe = ?2 \
+                 WHERE id = ?3 AND shortcut_path = ''",
+                params![exe, process_exe_of(exe), id],
             )?;
         }
         set!(p.favorite, "favorite");
@@ -1280,6 +1327,16 @@ mod tests {
             again[0].0.launch_target.as_deref(),
             Some("D:/Games/Foo/other.exe")
         );
+        let patch = GamePatch {
+            launch_exe: Some("D:/Games/Foo/third.exe".into()),
+            ..Default::default()
+        };
+        let game = lib.update_game(again[0].0.id, &patch).unwrap();
+        assert_eq!(
+            game.launch_target.as_deref(),
+            Some("D:/Games/Foo/third.exe")
+        );
+        assert_eq!(game.process_exe.as_deref(), Some("third.exe"));
         lib.delete_game_folder(folders[0].id).unwrap();
         assert!(lib.game_folders().unwrap().is_empty());
         assert_eq!(lib.games().unwrap().len(), 1);

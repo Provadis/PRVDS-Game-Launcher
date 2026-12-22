@@ -34,6 +34,9 @@ export const api = {
   removeGameFolder: (id: number) => invoke<void>("remove_game_folder", { id }),
   /** Null = detect the service. Returns the library games that changed with it. */
   setFolderPlatform: (id: number, platform: Platform | null) => invoke<Game[]>("set_folder_platform", { id, platform }),
+  /** Remembers a correction for a found game that is not imported yet. */
+  saveFolderChoice: (game: string, platform: Platform | null, exe: string | null) =>
+    invoke<void>("save_folder_choice", { game, platform, exe }),
   syncLaunchers: () => invoke<SyncReport>("sync_launchers"),
   listGames: () => invoke<Game[]>("list_games"),
   queryGames: (query: GameQuery) => invoke<number[]>("query_games", { query }),

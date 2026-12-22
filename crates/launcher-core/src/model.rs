@@ -175,6 +175,8 @@ pub struct GamePatch {
     /// Corrects the service. What it was detected as is remembered, so the
     /// launchers still recognise the game.
     pub platform: Option<Platform>,
+    /// Another exe to start, for games without a shortcut.
+    pub launch_exe: Option<String>,
     pub favorite: Option<bool>,
     pub hidden: Option<bool>,
     pub install_dir: Option<Option<String>>,

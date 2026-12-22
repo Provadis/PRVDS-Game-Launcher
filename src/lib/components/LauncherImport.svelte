@@ -50,10 +50,16 @@
     for (const c of candidates) if (scannedAs[keyOf(c)] === p) selected[keyOf(c)] = value;
   }
 
+  // Games in the library keep their corrections there, on import.
+  function remember(c: LauncherCandidate, platform: Platform | null, exe: string | null) {
+    if (c.existingId === null) api.saveFolderChoice(c.game.platformId, platform, exe).catch((e) => app.error(e));
+  }
+
   function setPlatform(c: LauncherCandidate, p: Platform) {
     const store = c.game.storePlatform ?? c.game.platform;
     c.game.storePlatform = store === p ? null : store;
     c.game.platform = p;
+    remember(c, p, null);
   }
 
   const fileOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -71,6 +77,7 @@
     c.game.launch = { kind: "exe", path, args: "" };
     // A launcher starts another exe, which is then found through the folder.
     c.game.processExe = /launcher/i.test(fileOf(path)) ? null : fileOf(path);
+    remember(c, null, path);
   }
 
   async function pickExe(c: LauncherCandidate) {

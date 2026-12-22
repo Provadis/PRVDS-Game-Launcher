@@ -28,6 +28,7 @@ pub fn run() {
             commands::add_game_folders,
             commands::remove_game_folder,
             commands::set_folder_platform,
+            commands::save_folder_choice,
             commands::list_games,
             commands::query_games,
             commands::get_game,

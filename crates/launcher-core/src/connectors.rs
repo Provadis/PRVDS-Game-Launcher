@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::epic::{self, EpicPaths};
-use crate::folders::{GameFolder, scan_folder};
+use crate::folders::{Choice, GameFolder, process_exe_of, scan_folder};
 use crate::locate::{riot_product_info, steam_roots, vdf_values};
 use crate::model::{Game, GameSource, Platform};
 use crate::util::{file_name_of, normalize_name, path_starts_with};
@@ -80,14 +80,32 @@ impl InstalledGame {
             && path_starts_with(exe, dir)
             && Path::new(exe).is_file()
         {
-            if !self.exes.contains(exe) {
-                self.exes.push(exe.clone());
-            }
+            self.pick_exe(exe);
             self.process_exe = known.process_exe.clone();
-            self.launch = Launch::Exe {
-                path: exe.clone(),
-                args: known.launch_args.clone().unwrap_or_default(),
-            };
+            if let Launch::Exe { args, .. } = &mut self.launch {
+                *args = known.launch_args.clone().unwrap_or_default();
+            }
+        }
+    }
+
+    fn pick_exe(&mut self, exe: &str) {
+        if !self.exes.iter().any(|e| e == exe) {
+            self.exes.push(exe.to_string());
+        }
+        self.process_exe = process_exe_of(exe);
+        self.launch = Launch::Exe {
+            path: exe.to_string(),
+            args: String::new(),
+        };
+    }
+
+    /// Applies what the user corrected for a game that is not imported yet.
+    pub fn choose(&mut self, choice: &Choice) {
+        if let Some(platform) = choice.platform {
+            self.relabel(platform);
+        }
+        if let Some(exe) = choice.exe.as_deref().filter(|e| Path::new(e).is_file()) {
+            self.pick_exe(exe);
         }
     }
 
@@ -1090,6 +1108,30 @@ mod tests {
         games[0].install_dir = Some(inner.path.to_uppercase());
         assert!(add_folder_games(&mut games, &[folder]).is_empty());
         assert_eq!(games.len(), 1);
+    }
+
+    #[test]
+    fn choices_made_before_the_import_are_applied() {
+        let (tmp, folder) = foo_folder();
+        let other = tmp
+            .path()
+            .join("Foo/bar.exe")
+            .to_string_lossy()
+            .into_owned();
+        let lib = crate::library::Library::open_in_memory().unwrap();
+        let mut g = scan(&[], &[folder]).games.remove(0);
+        // Picked one after the other: neither resets the other.
+        std::fs::write(&other, "x").unwrap();
+        lib.save_folder_choice(&g.platform_id, Some(Platform::Ea), None)
+            .unwrap();
+        lib.save_folder_choice(&g.platform_id, None, Some(&other))
+            .unwrap();
+        g.choose(&lib.folder_choices().unwrap()[&g.platform_id]);
+        assert_eq!(g.platform, Platform::Ea);
+        assert_eq!(g.store(), Platform::Other);
+        assert_eq!(g.launch_parts().0, other);
+        assert_eq!(g.process_exe.as_deref(), Some("bar.exe"));
+        assert_eq!(g.exes.len(), 2);
     }
 
     #[test]

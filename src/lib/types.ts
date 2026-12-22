@@ -81,6 +81,8 @@ export interface Game {
 export type GamePatch = Partial<{
   name: string;
   platform: Platform;
+  /** Another exe to start, for games without a shortcut. */
+  launchExe: string;
   favorite: boolean;
   hidden: boolean;
   installDir: string | null;

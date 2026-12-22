@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n.svelte";
   import { untrack } from "svelte";
+  import { open } from "@tauri-apps/plugin-dialog";
   import { api } from "$lib/api";
   import { app } from "$lib/state.svelte";
   import { platformLabel, PLATFORMS, type Game, type Platform } from "$lib/types";
@@ -14,6 +15,25 @@
   async function changePlatform(platform: Platform) {
     try {
       app.upsert(await api.updateGame(game.id, { platform }));
+    } catch (err) {
+      app.error(err);
+    }
+  }
+
+  // Games that start through their own exe, not through a store or shortcut.
+  let ownExe = $derived(!game.shortcutPath && !game.launchArgs && !!game.launchTarget && !game.launchTarget.includes("://"));
+
+  async function pickExe() {
+    try {
+      const path = await open({
+        multiple: false,
+        defaultPath: game.installDir ?? undefined,
+        filters: [{ name: t("Programme"), extensions: ["exe"] }],
+      });
+      if (typeof path !== "string") return;
+      const updated = await api.updateGame(game.id, { launchExe: path });
+      app.upsert(updated);
+      exe = updated.processExe ?? "";
     } catch (err) {
       app.error(err);
     }
@@ -50,6 +70,9 @@
       <dd>{game.originalPath}</dd>
     {/if}
   </dl>
+  {#if ownExe}
+    <div><button class="btn" type="button" onclick={pickExe}>{t("Andere Exe wählen")}</button></div>
+  {/if}
   <p class="muted">
     {t("Für die Spielzeitmessung sucht der Launcher nach dem Start einen Prozess aus dem Installationsordner oder mit dem Namen der Exe. Wird ein Spiel nicht erkannt, trag hier den Ordner oder die Exe ein.")}
   </p>
