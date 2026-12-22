@@ -1,0 +1,195 @@
+import { api } from "./api";
+import { emptyQuery, type Board, type Collection, type Game, type GameQuery, type LaunchProgress, type Layout, type SavedView } from "./types";
+import { t } from "./i18n.svelte";
+
+export type Screen =
+  | { kind: "library" }
+  | { kind: "detail"; id: number }
+  | { kind: "board"; id: number }
+  | { kind: "import"; from?: "desktop" | "launchers" }
+  | { kind: "settings" };
+
+export type Source =
+  | { kind: "all" }
+  | { kind: "favorites" }
+  | { kind: "recent" }
+  | { kind: "collection"; id: number }
+  | { kind: "view"; id: number };
+
+export interface Toast {
+  id: number;
+  text: string;
+  kind: "info" | "error";
+  action?: { label: string; run: () => void };
+}
+
+let toastId = 0;
+
+class AppState {
+  games = $state<Game[]>([]);
+  byId = $derived(new Map(this.games.map((g) => [g.id, g])));
+  collections = $state<Collection[]>([]);
+  views = $state<SavedView[]>([]);
+  boards = $state<Board[]>([]);
+  tags = $state<string[]>([]);
+  running = $state<number[]>([]);
+  screen = $state<Screen>({ kind: "library" });
+  /** Where the back button of a game's page leads. */
+  back = $state<Screen>({ kind: "library" });
+  source = $state<Source>({ kind: "all" });
+  query = $state<GameQuery>(emptyQuery());
+  layout = $state<Layout>({ mode: "grid", coverSize: 200 });
+  visibleIds = $state<number[]>([]);
+  loaded = $state(false);
+  toasts = $state<Toast[]>([]);
+  /** Quick launch search (Ctrl+K). */
+  quickOpen = $state(false);
+  /** Bookmarks are opening (`startsAt` null) or the game is about to start. */
+  launching = $state<{ gameId: number; startsAt: number | null } | null>(null);
+
+  visible = $derived(this.visibleIds.map((id) => this.byId.get(id)).filter((g): g is Game => !!g));
+
+  async load() {
+    const [games, collections, views, tags, running, boards] = await Promise.all([
+      api.listGames(),
+      api.listCollections(),
+      api.listViews(),
+      api.listTags(),
+      api.runningGames(),
+      api.listBoards(),
+    ]);
+    this.boards = boards;
+    this.games = games;
+    this.collections = collections;
+    this.views = views;
+    this.tags = tags;
+    this.running = running;
+    this.loaded = true;
+  }
+
+  async reloadMeta() {
+    const [collections, tags] = await Promise.all([api.listCollections(), api.listTags()]);
+    this.collections = collections;
+    this.tags = tags;
+  }
+
+  /** Opens a game's page and remembers where it was opened from. */
+  openGame(id: number) {
+    if (this.screen.kind !== "detail") this.back = this.screen;
+    this.screen = { kind: "detail", id };
+  }
+
+  /** Back from a game's page to where it was opened from. */
+  goBack() {
+    const b = this.back;
+    const gone = b.kind === "board" && !this.boards.some((x) => x.id === b.id);
+    this.screen = gone ? { kind: "library" } : b;
+  }
+
+  upsert(game: Game) {
+    const i = this.games.findIndex((g) => g.id === game.id);
+    if (i >= 0) this.games[i] = game;
+    else this.games.push(game);
+  }
+
+  remove(id: number) {
+    this.games = this.games.filter((g) => g.id !== id);
+    // Boards keep a gap where the game was.
+    for (const b of this.boards)
+      for (const f of b.fields) f.slots = f.slots.filter((s) => s.gameId !== id);
+  }
+
+  /** The query sent to the backend: user filters plus the selected source. */
+  effectiveQuery(): GameQuery {
+    const q: GameQuery = $state.snapshot(this.query);
+    switch (this.source.kind) {
+      case "favorites":
+        q.favoritesOnly = true;
+        break;
+      case "recent":
+        q.played = "played";
+        break;
+      case "collection":
+        q.collection = this.source.id;
+        break;
+    }
+    return q;
+  }
+
+  async refreshVisible() {
+    try {
+      this.visibleIds = await api.queryGames(this.effectiveQuery());
+    } catch (e) {
+      this.error(e);
+    }
+  }
+
+  selectSource(source: Source) {
+    this.source = source;
+    this.screen = { kind: "library" };
+    if (source.kind === "view") {
+      const v = this.views.find((x) => x.id === source.id);
+      if (v) {
+        const def = $state.snapshot(v.definition);
+        this.query = { ...emptyQuery(), ...def.query, collection: def.query.collection ?? null };
+        this.layout = def.layout;
+      }
+      return;
+    }
+    const keepSearch = this.query.search;
+    this.query = emptyQuery();
+    this.query.search = keepSearch;
+    if (source.kind === "recent") {
+      this.query.sort = "lastPlayed";
+      this.query.descending = true;
+    }
+  }
+
+  toast(text: string, kind: Toast["kind"] = "info", action?: Toast["action"]) {
+    const id = ++toastId;
+    this.toasts.push({ id, text, kind, action });
+    setTimeout(() => this.dismiss(id), action ? 9000 : 4500);
+  }
+
+  dismiss(id: number) {
+    this.toasts = this.toasts.filter((t) => t.id !== id);
+  }
+
+  error(e: unknown) {
+    this.toast(typeof e === "string" ? t(e) : e instanceof Error ? e.message : String(e), "error");
+  }
+
+  /** Starts a game. Without `withBookmarks` the game's own default applies. */
+  async launch(id: number, withBookmarks: boolean | null = null) {
+    // A second click during the countdown must not start anything else.
+    if (this.launching) return;
+    try {
+      const game = await api.launchGame(id, withBookmarks);
+      if (!game) {
+        this.toast(t("Start abgebrochen"));
+        return;
+      }
+      this.upsert(game);
+      this.toast(t("{name} wird gestartet", { name: game.name }));
+    } catch (e) {
+      this.error(e);
+    }
+  }
+
+  async cancelLaunch() {
+    try {
+      await api.cancelLaunch();
+    } catch (e) {
+      this.error(e);
+    }
+  }
+
+  setLaunchProgress(p: LaunchProgress | null) {
+    this.launching = p && {
+      gameId: p.gameId,
+      startsAt: p.startsInMs === null ? null : Date.now() + p.startsInMs,
+    };
+  }
+}
+
+export const app = new AppState();
