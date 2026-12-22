@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  ArtHistory,
   ArtKind,
   ArtOption,
   ArtworkKeys,
@@ -66,7 +67,14 @@ export const api = {
   deleteBoard: (id: number) => invoke<void>("delete_board", { id }),
   importBackground: (path: string) => invoke<string>("import_background", { path }),
   artOptions: (id: number, kind: ArtKind) => invoke<ArtOption[]>("art_options", { id, kind }),
-  setArtFromUrl: (id: number, kind: ArtKind, url: string) => invoke<Game>("set_art_from_url", { id, kind, url }),
+  artHistory: (id: number, kind: ArtKind) => invoke<ArtHistory>("art_history", { id, kind }),
+  restoreArt: (id: number, artId: number) => invoke<Game>("restore_art", { id, artId }),
+  /** Whether the current image follows the store or stays as it is. */
+  setArtAuto: (id: number, kind: ArtKind, auto: boolean) => invoke<void>("set_art_auto", { id, kind, auto }),
+  /** Looks for new images of all games in the background. */
+  checkArt: () => invoke<void>("check_art"),
+  setArtFromUrl: (id: number, kind: ArtKind, url: string, source: string) =>
+    invoke<Game>("set_art_from_url", { id, kind, url, source }),
   setArtFromFile: (id: number, kind: ArtKind, path: string) => invoke<Game>("set_art_from_file", { id, kind, path }),
   reloadArt: (id: number) => invoke<Game>("reload_art", { id }),
   setArtFromBytes: (id: number, kind: ArtKind, name: string, bytes: Uint8Array) =>

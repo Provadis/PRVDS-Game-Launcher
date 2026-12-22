@@ -165,13 +165,37 @@ pub struct GamePatch {
     pub hidden: Option<bool>,
     pub install_dir: Option<Option<String>>,
     pub process_exe: Option<Option<String>>,
-    pub cover_path: Option<Option<String>>,
-    pub hero_path: Option<Option<String>>,
     pub genre: Option<Option<String>>,
     pub release_year: Option<Option<i32>>,
     pub developer: Option<Option<String>>,
     pub summary: Option<Option<String>>,
     pub launch_with_bookmarks: Option<bool>,
+}
+
+/// Where a stored cover or hero image came from. Unknown (all `None`) for
+/// images stored before this was remembered.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArtOrigin {
+    pub source: Option<String>,
+    pub url: Option<String>,
+    pub etag: Option<String>,
+}
+
+/// A cover or hero image a game has or had.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtVersion {
+    pub id: i64,
+    pub path: String,
+    pub source: Option<String>,
+    #[serde(skip)]
+    pub url: Option<String>,
+    #[serde(skip)]
+    pub etag: Option<String>,
+    /// Picked by the user, so it is not replaced automatically.
+    pub chosen: bool,
+    /// When another image took its place. `None` for the current one.
+    pub replaced_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

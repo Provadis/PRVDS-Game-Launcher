@@ -1,19 +1,24 @@
 <script lang="ts">
   import { t } from "$lib/i18n.svelte";
   import { onMount } from "svelte";
+  import { convertFileSrc } from "@tauri-apps/api/core";
   import { open } from "@tauri-apps/plugin-dialog";
   import { api } from "$lib/api";
+  import { formatDate } from "$lib/format";
   import { app } from "$lib/state.svelte";
-  import type { ArtKind, ArtOption, Game } from "$lib/types";
+  import type { ArtHistory, ArtKind, ArtOption, ArtVersion, Game } from "$lib/types";
   import Icon from "./Icon.svelte";
 
   let { game, kind, onclose }: { game: Game; kind: ArtKind; onclose: () => void } = $props();
 
   let options = $state<ArtOption[]>([]);
+  let history = $state<ArtHistory>({ current: null, previous: [] });
   let loading = $state(true);
   let applying = $state<string | null>(null);
 
   onMount(async () => {
+    // Local, so it is there long before the search results.
+    api.artHistory(game.id, kind).then((h) => (history = h)).catch((e) => app.error(e));
     try {
       options = await api.artOptions(game.id, kind);
     } catch (e) {
@@ -23,10 +28,38 @@
     }
   });
 
+  function sourceLabel(source: string | null): string {
+    if (source === "own") return t("Eigenes Bild");
+    return source ?? t("Unbekannte Quelle");
+  }
+
+  async function restore(v: ArtVersion) {
+    applying = v.path;
+    try {
+      app.upsert(await api.restoreArt(game.id, v.id));
+      onclose();
+    } catch (e) {
+      app.error(e);
+    } finally {
+      applying = null;
+    }
+  }
+
+  async function setAuto(auto: boolean) {
+    if (!history.current) return;
+    history.current.chosen = !auto;
+    try {
+      await api.setArtAuto(game.id, kind, auto);
+    } catch (e) {
+      history.current.chosen = auto;
+      app.error(e);
+    }
+  }
+
   async function pick(o: ArtOption) {
     applying = o.url;
     try {
-      app.upsert(await api.setArtFromUrl(game.id, kind, o.url));
+      app.upsert(await api.setArtFromUrl(game.id, kind, o.url, o.source));
       onclose();
     } catch (e) {
       app.error(e);
@@ -53,10 +86,35 @@
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="art-title">
     <header>
       <h2 id="art-title">{t(kind === "cover" ? "Cover für {name}" : "Hintergrundbild für {name}", { name: game.name })}</h2>
+      {#if history.current}
+        <label class="auto" title={t("Übernimmt neue Bilder aus dem Store. Aus: Dieses Bild bleibt.")}>
+          <input type="checkbox" checked={!history.current.chosen} onchange={(e) => setAuto(e.currentTarget.checked)} />
+          <span>{t("Automatisch aktualisieren")}</span>
+        </label>
+      {/if}
       <button class="btn" onclick={pickFile}><Icon name="folder" size={16} />{t("Eigenes Bild")}</button>
       <button class="btn icon" onclick={onclose} aria-label={t("Schließen")}><Icon name="close" /></button>
     </header>
     <div class="body scroll">
+      {#if history.previous.length}
+        <h3>{t("Frühere Bilder")}</h3>
+        <div class="previous scroll" class:hero={kind === "hero"}>
+          {#each history.previous as v (v.id)}
+            {@const source = sourceLabel(v.source)}
+            {@const date = formatDate(v.replacedAt ?? 0)}
+            <button
+              class="opt"
+              onclick={() => restore(v)}
+              disabled={!!applying}
+              aria-label={t("Früheres Bild wiederherstellen ({source}, bis {date})", { source, date })}
+            >
+              <img src={convertFileSrc(v.path)} alt="" />
+              <span class="src">{source}<br />{t("bis {date}", { date })}</span>
+            </button>
+          {/each}
+        </div>
+        <h3>{t("Verfügbare Bilder")}</h3>
+      {/if}
       {#if loading}
         <p class="muted">{t("Suche nach Bildern …")}</p>
       {:else if options.length === 0}
@@ -116,6 +174,31 @@
   .body {
     padding: 24px;
   }
+  h3 {
+    margin: 0 0 12px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .auto {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    color: var(--text-2);
+  }
+  /* One row, so the search results stay in view. */
+  .previous {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 140px;
+    gap: 12px;
+    overflow-x: auto;
+    padding-bottom: 10px;
+    margin-bottom: 22px;
+  }
+  .previous.hero {
+    grid-auto-columns: 280px;
+  }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
@@ -151,6 +234,7 @@
     left: 8px;
     bottom: 8px;
     padding: 3px 8px;
+    text-align: left;
     border-radius: 6px;
     background: rgba(10, 11, 14, 0.8);
     font-size: 11px;

@@ -16,6 +16,7 @@
   import Toasts from "$lib/components/Toasts.svelte";
   import LaunchCountdown from "$lib/components/LaunchCountdown.svelte";
   import QuickLaunch from "$lib/components/QuickLaunch.svelte";
+  import { watchArt } from "$lib/artwork";
   import { checkOnStart } from "$lib/updates";
   import { syncOnStart } from "$lib/launchers";
   import { openHome } from "$lib/home";
@@ -32,6 +33,7 @@
       return syncOnStart();
     }).catch((e) => app.error(e));
     setTimeout(checkOnStart, 3000);
+    const stopArt = watchArt();
     const unlisten = [
       listen<Game>("game-updated", (e) => app.upsert(e.payload)),
       listen<LaunchProgress | null>("launch-progress", (e) => app.setLaunchProgress(e.payload)),
@@ -57,7 +59,10 @@
         }
       }),
     ];
-    return () => unlisten.forEach((p) => p.then((f) => f()));
+    return () => {
+      stopArt();
+      unlisten.forEach((p) => p.then((f) => f()));
+    };
   });
 
   $effect(() => {
