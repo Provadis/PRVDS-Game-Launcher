@@ -3,7 +3,7 @@ name: Windows installer
 # Dev builds: every push to dev that touches more than docs (and manual runs)
 #   -> PRVDS-Game-Launcher_<version>-dev.<run>_x64-setup.exe
 #   -> on dev: published as the rolling pre-release "dev-latest" (update channel "Dev")
-# Releases: a tag v<version> (set on main)
+# Releases: a tag v<version> on a commit of main (any other tag is refused)
 #   -> PRVDS-Game-Launcher_<version>_x64-setup.exe and .msi
 #   -> published as GitHub Release v<version> (update channel "Stabil")
 # The version itself lives in package.json (see scripts/version.mjs).
@@ -31,12 +31,31 @@ permissions:
   contents: read
 
 jobs:
+  # Always runs, so the other jobs can depend on it; only tags are checked.
+  source:
+    name: Release comes from main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tagged commit is on main
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Seen from main, a commit that main contains is "identical" or "behind".
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          if [[ "$status" != identical && "$status" != behind ]]; then
+            echo "::error::$GITHUB_REF_NAME is not on main. Merge dev into main first, then set the tag there."
+            exit 1
+          fi
+
   test:
     name: Tests
+    needs: source
     uses: ./.github/workflows/ci.yml
 
   build:
     name: Build installer
+    needs: source
     runs-on: windows-latest
     concurrency:
       group: installer-build-${{ github.ref }}
