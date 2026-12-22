@@ -188,6 +188,14 @@ Veröffentlicht wird erst, wenn auch die Tests grün sind. Der Installer-Workflo
 `TAURI_SIGNING_PRIVATE_KEY` (plus `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) und die Variable `TAURI_UPDATER_PUBKEY`.
 Ohne sie entstehen weiterhin Installer als Artefakt, aber kein Release.
 
+So entsteht ein stabiles Release:
+
+1. `dev` per Pull Request nach `main` mergen.
+2. Auf `main` den Tag setzen, der zur Version in `package.json` passt, zum Beispiel `v0.5.0`. Tags auf Commits,
+   die nicht auf `main` liegen, lehnt der Workflow ab.
+3. Danach auf `dev` gleich die nächste Version setzen, zum Beispiel mit `node scripts/version.mjs set 0.6.0`.
+   Bis dahin schlägt die CI für `dev` fehl, denn `0.5.0-dev.30` gilt als älter als `0.5.0` und käme nie als Update an.
+
 ## 📄 Lizenz
 
 [MIT](LICENSE). Die Test-Verknüpfungen unter `crates/launcher-core/tests/fixtures` stammen aus

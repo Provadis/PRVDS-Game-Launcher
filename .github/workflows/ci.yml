@@ -50,6 +50,17 @@ jobs:
       - run: npm ci
       - name: Version in sync
         run: node scripts/version.mjs check
+      # Otherwise dev builds would count as older than the stable release.
+      - name: Version on dev is above the latest release
+        if: github.base_ref == 'dev' || github.ref == 'refs/heads/dev'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/")')
+          # Unquoted on purpose: one argument per tag.
+          # shellcheck disable=SC2086
+          node scripts/version.mjs newer $tags
       - name: Frontend type check
         run: npm run check
       - name: Frontend build
