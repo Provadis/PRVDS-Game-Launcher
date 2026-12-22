@@ -8,6 +8,7 @@ pub mod artwork;
 pub mod boards;
 pub mod connectors;
 pub mod desktop_icons;
+pub mod epic;
 pub mod error;
 pub mod importer;
 pub mod library;
