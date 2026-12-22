@@ -8,6 +8,7 @@
   import { autoUpdateArt, setAutoUpdateArt } from "$lib/artwork";
   import { boardAuraOn, setBoardAura } from "$lib/aura";
   import { i18n, setLang, t } from "$lib/i18n.svelte";
+  import GameFolders from "./GameFolders.svelte";
   import Icon from "./Icon.svelte";
 
   let settings = $state<Settings | null>(null);
@@ -250,6 +251,8 @@
       <button class="btn" onclick={() => (app.screen = { kind: "import", from: "launchers" })}><Icon name="layers" size={16} />{t("Spiele aus Launchern einlesen")}</button>
     </div>
   </section>
+
+  <GameFolders />
 
   <section class="panel">
     <h2>{t("Speicherort")}</h2>

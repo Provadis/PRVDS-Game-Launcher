@@ -98,6 +98,8 @@ pub struct Game {
     pub id: i64,
     pub name: String,
     pub platform: Platform,
+    /// The service it was detected as, if the user picked another one.
+    pub store_platform: Option<Platform>,
     /// Store specific id (Steam AppID, Epic app name, Ubisoft id, ...).
     pub platform_id: Option<String>,
     /// Shortcut file inside the library folder that is opened to start the
@@ -138,12 +140,21 @@ pub struct Game {
     pub launch_with_bookmarks: bool,
 }
 
+impl Game {
+    /// The service `platform_id` belongs to, whatever the user changed.
+    pub fn store(&self) -> Platform {
+        self.store_platform.unwrap_or(self.platform)
+    }
+}
+
 /// Data needed to add a game.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewGame {
     pub name: String,
     pub platform: Option<Platform>,
+    /// Set if `platform` is a correction of this one.
+    pub store_platform: Option<Platform>,
     pub platform_id: Option<String>,
     /// Empty for connector games, which have no shortcut.
     pub shortcut_path: String,
@@ -161,6 +172,11 @@ pub struct NewGame {
 #[serde(rename_all = "camelCase")]
 pub struct GamePatch {
     pub name: Option<String>,
+    /// Corrects the service. What it was detected as is remembered, so the
+    /// launchers still recognise the game.
+    pub platform: Option<Platform>,
+    /// Another exe to start, for games without a shortcut.
+    pub launch_exe: Option<String>,
     pub favorite: Option<bool>,
     pub hidden: Option<bool>,
     pub install_dir: Option<Option<String>>,

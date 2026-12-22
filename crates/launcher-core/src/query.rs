@@ -215,6 +215,7 @@ mod tests {
             id,
             name: name.into(),
             platform,
+            store_platform: None,
             platform_id: None,
             shortcut_path: String::new(),
             original_path: None,

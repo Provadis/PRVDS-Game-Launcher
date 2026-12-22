@@ -45,6 +45,8 @@ export interface Game {
   id: number;
   name: string;
   platform: Platform;
+  /** What it was detected as, if the user picked another service. */
+  storePlatform: Platform | null;
   platformId: string | null;
   shortcutPath: string;
   originalPath: string | null;
@@ -78,6 +80,9 @@ export interface Game {
 
 export type GamePatch = Partial<{
   name: string;
+  platform: Platform;
+  /** Another exe to start, for games without a shortcut. */
+  launchExe: string;
   favorite: boolean;
   hidden: boolean;
   installDir: string | null;
@@ -252,24 +257,42 @@ export interface UpdateCheck {
   update: UpdateInfo | null;
 }
 
-/** Launchers the connectors can read. */
-export const CONNECTOR_PLATFORMS: Platform[] = ["steam", "epic", "ubisoft", "ea", "battlenet", "riot"];
-
 export type Launch = { kind: "url"; url: string } | { kind: "exe"; path: string; args: string };
 
 export interface InstalledGame {
   platform: Platform;
+  /** What it was detected as, if `platform` was corrected. */
+  storePlatform: Platform | null;
   platformId: string;
   name: string;
   installDir: string | null;
   launch: Launch;
   processExe: string | null;
+  /** Exes to choose from; only filled for games found in a folder. */
+  exes: string[];
 }
 
 export interface LauncherCandidate {
   game: InstalledGame;
   /** Library game it matches, if any. */
   existingId: number | null;
+}
+
+export interface LauncherScan {
+  games: LauncherCandidate[];
+  /** Game folders that can't be read right now. */
+  unreachable: string[];
+}
+
+/** One of the user's own game folders. */
+export interface FolderStatus {
+  id: number;
+  path: string;
+  /** Service picked by the user; null = detected. */
+  platform: Platform | null;
+  reachable: boolean;
+  detected: Platform[];
+  games: number;
 }
 
 export interface SyncReport {

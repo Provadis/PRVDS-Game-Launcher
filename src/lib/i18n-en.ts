@@ -172,7 +172,6 @@ export const en: Record<string, string> = {
   "Erneut suchen": "Search again",
   "{n} installiert": "{n} installed",
   "Keine": "None",
-  "Gestartet wird über den jeweiligen Launcher.": "Games start through their own launcher.",
   "Passende Desktop-Verknüpfungen werden weggeräumt.": "Matching desktop shortcuts are tidied away.",
   "Dein Desktop bleibt unverändert.": "Your desktop stays unchanged.",
   "Wird übernommen …": "Adding …",
@@ -355,8 +354,8 @@ export const en: Record<string, string> = {
   "{n} Desktop-Verknüpfungen weggeräumt": "{n} desktop shortcuts tidied away",
   "„{name}“ ist nicht mehr installiert.": "“{name}” is no longer installed.",
   "{n} Spiele sind nicht mehr installiert.": "{n} games are no longer installed.",
-  "1 neues Spiel in deinen Launchern gefunden": "1 new game found in your launchers",
-  "{n} neue Spiele in deinen Launchern gefunden": "{n} new games found in your launchers",
+  "1 neues installiertes Spiel gefunden": "1 new installed game found",
+  "{n} neue installierte Spiele gefunden": "{n} new installed games found",
   "Ansehen": "View",
   "{name} wird gestartet": "Starting {name}",
   "Spiel": "Game",
@@ -412,4 +411,32 @@ export const en: Record<string, string> = {
   "Der Link darf nicht leer sein": "The link must not be empty",
   "Bitte ein Programm auswählen": "Please pick a program",
   "Der Link muss mit http:// oder https:// beginnen": "The link must start with http:// or https://",
+
+  // Game folders
+  "Spiele-Ordner": "Game folders",
+  "Füge Ordner hinzu, in denen Spiele liegen, die kein Launcher kennt, zum Beispiel auf einer zweiten Festplatte. Der Dienst wird automatisch erkannt. Stimmt er nicht, kannst du ihn hier für den ganzen Ordner ändern, für einzelne Spiele beim Einlesen oder in den Spieldetails.":
+    "Add folders with games no launcher knows about, for example on a second drive. The service is detected automatically. If it is wrong, change it here for the whole folder, or for single games during the import or in the game details.",
+  "Keine Spiele gefunden": "No games found",
+  "1 Spiel gefunden": "1 game found",
+  "{n} Spiele gefunden": "{n} games found",
+  "Automatisch": "Automatic",
+  "Automatisch ({name})": "Automatic ({name})",
+  "Nicht erreichbar. Ist die Festplatte angeschlossen? Spiele aus diesem Ordner bleiben in der Bibliothek.":
+    "Not reachable. Is the drive connected? Games from this folder stay in the library.",
+  "Dienst für {path}": "Service for {path}",
+  "Ordner entfernen": "Remove folder",
+  "Ordner hinzufügen": "Add folder",
+  "Ordner nicht gefunden": "Folder not found",
+  "Spiele einlesen": "Read games",
+  "Dienst": "Service",
+  "erkannt": "detected",
+  "Diese Spiele-Ordner sind gerade nicht erreichbar:": "These game folders can't be reached right now:",
+  "Ist die Festplatte angeschlossen? Spiele aus diesen Ordnern bleiben in der Bibliothek.":
+    "Is the drive connected? Games from these folders stay in the library.",
+  "Weitere Orte trägst du in den Einstellungen unter „Spiele-Ordner“ ein.":
+    "Add more locations in the settings under “Game folders”.",
+  "Gestartet wird über den jeweiligen Launcher, bei Spielen aus eigenen Ordnern direkt.":
+    "Games start through their launcher, those from your own folders directly.",
+  "Startet mit": "Starts with",
+  "Andere Exe wählen": "Pick another exe",
 };

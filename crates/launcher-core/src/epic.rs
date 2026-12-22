@@ -123,6 +123,8 @@ fn game(id: [&str; 3], name: String, dir: &str, exe: &str) -> InstalledGame {
     );
     InstalledGame {
         platform: Platform::Epic,
+        store_platform: None,
+        exes: Vec::new(),
         platform_id: id,
         name,
         install_dir: Some(dir.to_string()),
