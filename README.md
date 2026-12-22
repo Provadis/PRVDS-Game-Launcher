@@ -121,6 +121,14 @@ Die App sucht in dieser Reihenfolge und nimmt den ersten Treffer:
 Eigene Bilder: In den Spieldetails auf das Cover klicken und „Eigenes Bild“ wählen, oder eine Bilddatei direkt
 auf das Cover ziehen. Das Bild wird in den Datenordner kopiert und auf Cover-Größe gebracht.
 
+**Neue Cover:** Einmal am Tag prüft die App im Hintergrund, ob ein Store ein neues Cover oder Hintergrundbild hat, und
+übernimmt es. Selbst gewählte und wiederhergestellte Bilder bleiben, bis du in der Bildauswahl „Automatisch
+aktualisieren“ einschaltest. Bilder von SteamGridDB werden nur durch bessere Quellen ersetzt. Epic-Bilder ändern sich
+erst, wenn der Epic Launcher seinen Katalog aktualisiert hat. Abschalten lässt sich die Prüfung in den Einstellungen.
+
+**Frühere Cover:** Ersetzte Bilder bleiben erhalten, je Spiel die letzten 10 Cover und 10 Hintergrundbilder. In der
+Bildauswahl stehen sie mit Quelle und Datum unter „Frühere Bilder“, ein Klick stellt sie wieder her.
+
 <details>
 <summary><b>IGDB-Key einrichten</b> (kostenlos, ca. 5 Minuten)</summary>
 

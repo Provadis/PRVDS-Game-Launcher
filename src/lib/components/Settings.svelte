@@ -5,6 +5,7 @@
   import type { Settings, UpdateChannel, UpdateCheck } from "$lib/types";
   import { autoCheckUpdates, setAutoCheckUpdates, setUpdateChannel, updateChannel } from "$lib/updates";
   import { setSyncLaunchersOnStart, setTidyDesktopShortcuts, syncLaunchersOnStart, tidyDesktop, tidyDesktopShortcuts } from "$lib/launchers";
+  import { autoUpdateArt, setAutoUpdateArt } from "$lib/artwork";
   import { boardAuraOn, setBoardAura } from "$lib/aura";
   import { i18n, setLang, t } from "$lib/i18n.svelte";
   import GameFolders from "./GameFolders.svelte";
@@ -72,7 +73,7 @@
   async function reloadAllArt() {
     if (
       !confirm(
-        t("Cover und Titelbilder aller Spiele neu laden? Offizielle Store-Bilder haben Vorrang. Selbst gewählte Bilder werden dabei ersetzt."),
+        t("Cover und Titelbilder aller Spiele neu laden? Offizielle Store-Bilder haben Vorrang. Selbst gewählte Bilder werden dabei ersetzt, bleiben aber unter „Frühere Bilder“ erhalten."),
       )
     )
       return;
@@ -180,6 +181,13 @@
         <input class="input" type="password" autocomplete="off" bind:value={igdbSecret} />
       </label>
     </div>
+    <label class="check">
+      <input type="checkbox" checked={autoUpdateArt()} onchange={(e) => setAutoUpdateArt(e.currentTarget.checked)} />
+      <span>{t("Neue Cover aus den Stores automatisch übernehmen")}</span>
+    </label>
+    <p class="muted small">
+      {t("Prüft jedes Spiel einmal am Tag. Selbst gewählte Bilder bleiben, ersetzte findest du in der Bildauswahl des Spiels.")}
+    </p>
     <div class="row">
       <button class="btn primary" type="submit" disabled={saving}>{saving ? t("Speichert …") : t("Speichern")}</button>
       <button class="btn" type="button" onclick={refetchMissing}><Icon name="refresh" size={16} />{t("Fehlende Cover und Infos laden")}</button>

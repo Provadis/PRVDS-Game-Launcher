@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use launcher_core::artwork::{ArtKind, ArtOption, ArtworkKeys};
@@ -15,7 +16,9 @@ use launcher_core::desktop_icons::{self, IconPosition};
 use launcher_core::folders::{GameFolder, scan_folder};
 use launcher_core::importer::EntryState;
 use launcher_core::locate::locate;
-use launcher_core::model::{Collection, Game, GamePatch, GameSource, NewGame, Platform, Session};
+use launcher_core::model::{
+    ArtVersion, Collection, Game, GamePatch, GameSource, NewGame, Platform, Session,
+};
 use launcher_core::playtime::{Matcher, SystemProcesses};
 use launcher_core::query::{GameQuery, SavedView, ViewDefinition};
 use launcher_core::scanner::{self, Candidate};
@@ -444,19 +447,15 @@ fn enrich_games(app: AppHandle, ids: Vec<i64>) {
         let Ok(game) = state.lib.lock().unwrap().game(id) else {
             continue;
         };
+        for (kind, path) in [
+            (ArtKind::Cover, &game.cover_path),
+            (ArtKind::Hero, &game.hero_path),
+        ] {
+            if path.is_none() {
+                let _ = state.covers().check(&state.art, &game, kind);
+            }
+        }
         let mut patch = GamePatch::default();
-        if game.cover_path.is_none()
-            && let Some(o) = state.art.best(&game, ArtKind::Cover)
-            && let Ok(p) = download_art(&state, &game, ArtKind::Cover, &o.url)
-        {
-            patch.cover_path = Some(Some(p));
-        }
-        if game.hero_path.is_none()
-            && let Some(o) = state.art.best(&game, ArtKind::Hero)
-            && let Ok(p) = download_art(&state, &game, ArtKind::Hero, &o.url)
-        {
-            patch.hero_path = Some(Some(p));
-        }
         if let Some(m) = state.art.metadata(&game) {
             patch.genre = m.genre.map(Some);
             patch.release_year = m.release_year.map(Some);
@@ -469,38 +468,48 @@ fn enrich_games(app: AppHandle, ids: Vec<i64>) {
     }
 }
 
-fn art_file(state: &AppState, game: &Game, kind: ArtKind, ext: &str) -> PathBuf {
-    let k = match kind {
-        ArtKind::Cover => "cover",
-        ArtKind::Hero => "hero",
-    };
-    state
-        .covers_dir()
-        .join(format!("{}-{k}-{}.{ext}", game.id, now()))
-}
+/// How often each game's images are looked up again.
+const ART_CHECK_INTERVAL: i64 = 24 * 3600;
 
-fn ext_of(s: &str) -> &str {
-    let lower = s.to_ascii_lowercase();
-    let clean = lower.split(['?', '#']).next().unwrap_or("");
-    for e in ["png", "webp", "jpeg", "gif"] {
-        if clean.ends_with(&format!(".{e}")) {
-            return e;
-        }
+/// Looks for new covers and hero images in the background, for games not
+/// checked within [`ART_CHECK_INTERVAL`]. One game after the other with a
+/// pause, so neither the app nor the services notice.
+#[tauri::command]
+pub fn check_art(app: AppHandle) {
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return;
     }
-    "jpg"
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let due = state
+            .lib
+            .lock()
+            .unwrap()
+            .art_check_due(now() - ART_CHECK_INTERVAL)
+            .unwrap_or_default();
+        // Offline: leave the games due for the next call.
+        if !due.is_empty() && state.art.online() {
+            for id in due {
+                check_game_art(&app, id, &[ArtKind::Cover, ArtKind::Hero]);
+                let _ = state.lib.lock().unwrap().set_art_checked(id, now());
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+        RUNNING.store(false, Ordering::SeqCst);
+    });
 }
 
-fn download_art(state: &AppState, game: &Game, kind: ArtKind, url: &str) -> CmdResult<String> {
-    let dest = art_file(state, game, kind, ext_of(url));
-    state.art.download(url, &dest, kind).map_err(err)?;
-    Ok(dest.to_string_lossy().into_owned())
-}
-
-fn remove_art_file(state: &AppState, path: Option<&str>) {
-    if let Some(p) = path {
-        // Only ever delete inside our own covers folder.
-        if Path::new(p).starts_with(state.covers_dir()) {
-            let _ = std::fs::remove_file(p);
+fn check_game_art(app: &AppHandle, id: i64, kinds: &[ArtKind]) {
+    let state = app.state::<AppState>();
+    for &kind in kinds {
+        let Ok(game) = state.lib.lock().unwrap().game(id) else {
+            return;
+        };
+        if let Ok(updated) = state.covers().check(&state.art, &game, kind)
+            && (&updated.cover_path, &updated.hero_path) != (&game.cover_path, &game.hero_path)
+        {
+            let _ = app.emit("game-updated", updated);
         }
     }
 }
@@ -823,9 +832,8 @@ pub fn remove_game(state: State<AppState>, id: i64) -> CmdResult<()> {
         place_icons(pos.into_iter().collect());
     }
     let lib = state.lib.lock().unwrap();
-    lib.delete_game(id).map_err(err)?;
-    remove_art_file(&state, game.cover_path.as_deref());
-    remove_art_file(&state, game.hero_path.as_deref());
+    let files = lib.delete_game(id).map_err(err)?;
+    state.covers().remove_files(&files);
     Ok(())
 }
 
@@ -848,9 +856,8 @@ fn restore_game(state: &AppState, id: i64) -> CmdResult<(PathBuf, Option<(String
         // The game comes from a launcher and stays; only its shortcut goes back.
         lib.set_desktop_shortcut(id, None, None).map_err(err)?;
     } else {
-        lib.delete_game(id).map_err(err)?;
-        remove_art_file(state, game.cover_path.as_deref());
-        remove_art_file(state, game.hero_path.as_deref());
+        let files = lib.delete_game(id).map_err(err)?;
+        state.covers().remove_files(&files);
     }
     let placement = position.zip(
         restored
@@ -1095,28 +1102,60 @@ pub async fn art_options(app: AppHandle, id: i64, kind: ArtKind) -> CmdResult<Ve
     .await
 }
 
-fn apply_art(state: &AppState, id: i64, kind: ArtKind, new_path: String) -> CmdResult<Game> {
-    let lib = state.lib.lock().unwrap();
-    let game = lib.game(id).map_err(err)?;
-    let (old, patch) = match kind {
-        ArtKind::Cover => (
-            game.cover_path.clone(),
-            GamePatch {
-                cover_path: Some(Some(new_path)),
-                ..Default::default()
-            },
-        ),
-        ArtKind::Hero => (
-            game.hero_path.clone(),
-            GamePatch {
-                hero_path: Some(Some(new_path)),
-                ..Default::default()
-            },
-        ),
-    };
-    let updated = lib.update_game(id, &patch).map_err(err)?;
-    remove_art_file(state, old.as_deref());
+/// The image a game has and the ones it had before.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtHistory {
+    current: Option<ArtVersion>,
+    /// Last replaced first.
+    previous: Vec<ArtVersion>,
+}
+
+#[tauri::command]
+pub fn art_history(state: State<AppState>, id: i64, kind: ArtKind) -> CmdResult<ArtHistory> {
+    let versions = state.lib.lock().unwrap().art_versions(id, kind);
+    let (current, previous): (Vec<_>, Vec<_>) = versions
+        .map_err(err)?
+        .into_iter()
+        .partition(|v| v.replaced_at.is_none());
+    Ok(ArtHistory {
+        current: current.into_iter().next(),
+        previous: previous
+            .into_iter()
+            .filter(|v| Path::new(&v.path).is_file())
+            .collect(),
+    })
+}
+
+/// Goes back to an earlier image. It stays until the user changes it.
+#[tauri::command]
+pub fn restore_art(
+    app: AppHandle,
+    state: State<AppState>,
+    id: i64,
+    art_id: i64,
+) -> CmdResult<Game> {
+    let updated = state.covers().restore(id, art_id).map_err(err)?;
+    let _ = app.emit("game-updated", updated.clone());
     Ok(updated)
+}
+
+/// Whether the current image follows the store or stays as it is. When
+/// turned on, a new one is looked up right away in the background.
+#[tauri::command]
+pub fn set_art_auto(
+    app: AppHandle,
+    state: State<AppState>,
+    id: i64,
+    kind: ArtKind,
+    auto: bool,
+) -> CmdResult<()> {
+    let lib = state.lib.lock().unwrap();
+    lib.set_art_chosen(id, kind, !auto).map_err(err)?;
+    if auto {
+        std::thread::spawn(move || check_game_art(&app, id, &[kind]));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1125,86 +1164,97 @@ pub async fn set_art_from_url(
     id: i64,
     kind: ArtKind,
     url: String,
+    source: String,
 ) -> CmdResult<Game> {
     blocking(move || {
         let state = app.state::<AppState>();
-        let game = state.lib.lock().unwrap().game(id).map_err(err)?;
-        let path = download_art(&state, &game, kind, &url)?;
-        let updated = apply_art(&state, id, kind, path)?;
+        let updated = state
+            .covers()
+            .choose_url(&state.art, id, kind, &url, &source)
+            .map_err(err)?;
         let _ = app.emit("game-updated", updated.clone());
         Ok(updated)
     })
     .await
 }
 
+fn check_image_name(name: &str) -> CmdResult<()> {
+    let name = name.to_ascii_lowercase();
+    if [".png", ".jpg", ".jpeg", ".webp", ".gif"]
+        .iter()
+        .any(|e| name.ends_with(e))
+    {
+        Ok(())
+    } else {
+        Err("Bitte eine Bilddatei wählen (PNG, JPG, WEBP)".into())
+    }
+}
+
 #[tauri::command]
-pub fn set_art_from_file(
+pub async fn set_art_from_file(
     app: AppHandle,
-    state: State<AppState>,
     id: i64,
     kind: ArtKind,
     path: String,
 ) -> CmdResult<Game> {
-    let game = state.lib.lock().unwrap().game(id).map_err(err)?;
-    let ext = ext_of(&path);
-    if !["png", "jpg", "jpeg", "webp", "gif"].contains(&ext)
-        && !path.to_ascii_lowercase().ends_with(".jpg")
-    {
-        return Err("Bitte eine Bilddatei wählen (PNG, JPG, WEBP)".into());
-    }
-    let dest = art_file(&state, &game, kind, ext);
-    std::fs::copy(&path, &dest).map_err(err)?;
-    let updated = apply_art(&state, id, kind, dest.to_string_lossy().into_owned())?;
-    let _ = app.emit("game-updated", updated.clone());
-    Ok(updated)
+    blocking(move || {
+        check_image_name(&path)?;
+        let state = app.state::<AppState>();
+        let bytes = std::fs::read(&path).map_err(err)?;
+        let updated = state
+            .covers()
+            .choose_own(id, kind, &path, bytes)
+            .map_err(err)?;
+        let _ = app.emit("game-updated", updated.clone());
+        Ok(updated)
+    })
+    .await
 }
 
 /// Uses an image dropped into the window. With the window's own file drop
 /// turned off (it would block dragging games inside the app on Windows),
 /// the page only gets the file's bytes, not its path.
 #[tauri::command]
-pub fn set_art_from_bytes(
+pub async fn set_art_from_bytes(
     app: AppHandle,
-    state: State<AppState>,
     id: i64,
     kind: ArtKind,
     name: String,
     bytes: Vec<u8>,
 ) -> CmdResult<Game> {
     const MAX_BYTES: usize = 25 * 1024 * 1024;
-    let game = state.lib.lock().unwrap().game(id).map_err(err)?;
-    let ext = ext_of(&name).to_ascii_lowercase();
-    if !["png", "jpg", "jpeg", "webp", "gif"].contains(&ext.as_str()) {
-        return Err("Bitte eine Bilddatei wählen (PNG, JPG, WEBP)".into());
-    }
-    if bytes.is_empty() || bytes.len() > MAX_BYTES {
-        return Err("Das Bild ist leer oder größer als 25 MB".into());
-    }
-    let dest = art_file(&state, &game, kind, &ext);
-    let bytes = launcher_core::artwork::fit_image(&bytes, &dest, kind).unwrap_or(bytes);
-    std::fs::write(&dest, &bytes).map_err(err)?;
-    let updated = apply_art(&state, id, kind, dest.to_string_lossy().into_owned())?;
-    let _ = app.emit("game-updated", updated.clone());
-    Ok(updated)
+    blocking(move || {
+        check_image_name(&name)?;
+        if bytes.is_empty() || bytes.len() > MAX_BYTES {
+            return Err("Das Bild ist leer oder größer als 25 MB".into());
+        }
+        let state = app.state::<AppState>();
+        let updated = state
+            .covers()
+            .choose_own(id, kind, &name, bytes)
+            .map_err(err)?;
+        let _ = app.emit("game-updated", updated.clone());
+        Ok(updated)
+    })
+    .await
 }
 
 /// Replaces cover and hero with the best art found now (official store art
-/// first). Images nothing was found for stay as they are.
+/// first), also images the user picked. Images nothing was found for stay
+/// as they are.
 #[tauri::command]
 pub async fn reload_art(app: AppHandle, id: i64) -> CmdResult<Game> {
     blocking(move || {
         let state = app.state::<AppState>();
-        let game = state.lib.lock().unwrap().game(id).map_err(err)?;
-        let mut updated = game.clone();
+        let mut game = state.lib.lock().unwrap().game(id).map_err(err)?;
         for kind in [ArtKind::Cover, ArtKind::Hero] {
-            if let Some(o) = state.art.best(&game, kind)
-                && let Ok(path) = download_art(&state, &game, kind, &o.url)
-            {
-                updated = apply_art(&state, id, kind, path)?;
+            // One image that can't be loaded must not stop the other.
+            if let Ok(updated) = state.covers().reload(&state.art, &game, kind) {
+                game = updated;
             }
         }
-        let _ = app.emit("game-updated", updated.clone());
-        Ok(updated)
+        let _ = app.emit("game-updated", game.clone());
+        Ok(game)
     })
     .await
 }

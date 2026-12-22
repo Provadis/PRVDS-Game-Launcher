@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::epic::EpicPaths;
-use crate::error::{Error, IoContext, Result};
+use crate::error::{Error, Result};
 use crate::model::{Game, Platform};
 use crate::util::{normalize_name, now};
 
@@ -35,6 +35,25 @@ pub struct ArtworkKeys {
 pub enum ArtKind {
     Cover,
     Hero,
+}
+
+impl ArtKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cover => "cover",
+            Self::Hero => "hero",
+        }
+    }
+}
+
+/// Result of [`ArtClient::fetch`].
+pub enum Fetched {
+    /// Still the image the given ETag belongs to.
+    Unchanged,
+    Image {
+        bytes: Vec<u8>,
+        etag: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,6 +198,23 @@ impl ArtClient {
             ArtKind::Cover => igdb().or_else(sgdb),
             ArtKind::Hero => sgdb().or_else(igdb),
         }
+    }
+
+    /// Like [`Self::best`], but without SteamGridDB: its order follows the
+    /// votes, so a different first hit there doesn't mean the game's art changed.
+    pub fn best_from_store(&self, game: &Game, kind: ArtKind) -> Option<ArtOption> {
+        self.official(game, kind, false)
+            .into_iter()
+            .next()
+            .or_else(|| self.igdb_art(game, kind).ok()?.into_iter().next())
+    }
+
+    /// Whether Steam's API answers, so a check while offline can be put off.
+    pub fn online(&self) -> bool {
+        self.http
+            .get("https://api.steampowered.com/ISteamWebAPIUtil/GetServerInfo/v1/")
+            .send()
+            .is_ok_and(|r| r.status().is_success())
     }
 
     // ---- Epic -----------------------------------------------------------------
@@ -414,26 +450,55 @@ impl ArtClient {
             .map(|g| igdb_metadata(&g))
     }
 
-    /// Downloads an image to `dest`, scaled down to a sensible size for
-    /// `kind` (see [`fit_image`]).
-    pub fn download(&self, url: &str, dest: &Path, kind: ArtKind) -> Result<()> {
-        let resp = self.http.get(url).send()?.error_for_status()?;
-        let is_image = resp
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
+    /// Downloads an image. With the `etag` of an earlier download the server
+    /// can answer that nothing changed instead of sending it again.
+    pub fn fetch(&self, url: &str, etag: Option<&str>) -> Result<Fetched> {
+        use reqwest::{StatusCode, header};
+        let mut req = self.http.get(url);
+        if let Some(etag) = etag {
+            req = req.header(header::IF_NONE_MATCH, etag);
+        }
+        let resp = req.send()?.error_for_status()?;
+        if etag.is_some() && resp.status() == StatusCode::NOT_MODIFIED {
+            return Ok(Fetched::Unchanged);
+        }
+        let header = |name| resp.headers().get(name).and_then(|v| v.to_str().ok());
+        let is_image = header(header::CONTENT_TYPE)
             .is_none_or(|ct| ct.starts_with("image/") || ct == "application/octet-stream");
         if !is_image {
             return Err(Error::Other(format!("Kein Bild: {url}")));
         }
-        let bytes = resp.bytes()?;
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent).ctx(parent)?;
-        }
-        let bytes = fit_image(&bytes, dest, kind).unwrap_or_else(|| bytes.to_vec());
-        std::fs::write(dest, &bytes).ctx(dest)?;
-        Ok(())
+        let etag = header(header::ETAG).map(str::to_string);
+        Ok(Fetched::Image {
+            bytes: resp.bytes()?.to_vec(),
+            etag,
+        })
     }
+}
+
+/// Whether two image files show the same picture, regardless of format,
+/// compression and resolution. A badge or line of text added to a cover
+/// counts as a difference.
+pub fn same_picture(a: &[u8], b: &[u8]) -> bool {
+    /// Average colours of a grid of this many cells per side are compared.
+    const GRID: u32 = 48;
+    /// Compression moves a cell's average by a few steps of 255 at most.
+    const TOLERANCE: u8 = 16;
+    if a == b {
+        return true;
+    }
+    let (Ok(a), Ok(b)) = (image::load_from_memory(a), image::load_from_memory(b)) else {
+        return false;
+    };
+    let ratio = |i: &image::DynamicImage| f64::from(i.width()) / f64::from(i.height());
+    if (ratio(&a) / ratio(&b) - 1.0).abs() > 0.02 {
+        return false;
+    }
+    let grid = |i: &image::DynamicImage| i.thumbnail_exact(GRID, GRID).to_rgb8();
+    grid(&a)
+        .iter()
+        .zip(grid(&b).iter())
+        .all(|(x, y)| x.abs_diff(*y) <= TOLERANCE)
 }
 
 /// Scales down an already stored image in place if it is larger than
@@ -907,6 +972,86 @@ mod tests {
         small.write_to(&mut png, image::ImageFormat::Png).unwrap();
         assert!(fit_image(png.get_ref(), Path::new("c.png"), ArtKind::Cover).is_none());
         assert!(fit_image(b"not an image", Path::new("c.jpg"), ArtKind::Cover).is_none());
+    }
+
+    #[test]
+    fn recognises_the_same_picture() {
+        use image::{DynamicImage, ImageFormat, Rgb, RgbImage, imageops};
+        // Cover-like: gradients, a hard edge and fine detail.
+        let cover = RgbImage::from_fn(1200, 1800, |x, y| {
+            let line = if y > 1400 && (x / 12 + y / 40) % 3 == 0 {
+                90
+            } else {
+                0
+            };
+            let edge = if x > 700 { 160 } else { 0 };
+            Rgb([(x / 5) as u8, (y / 8) as u8, edge + line])
+        });
+        let jpeg = |img: &RgbImage, quality| {
+            let mut out = Vec::new();
+            let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
+            img.write_with_encoder(enc).unwrap();
+            out
+        };
+        let mut png = std::io::Cursor::new(Vec::new());
+        cover.write_to(&mut png, ImageFormat::Png).unwrap();
+        let png = png.into_inner();
+        let small = DynamicImage::from(cover.clone())
+            .resize(600, 900, imageops::FilterType::Lanczos3)
+            .to_rgb8();
+        assert!(same_picture(&png, &jpeg(&cover, 80)));
+        assert!(same_picture(&png, &jpeg(&small, 70)));
+
+        // A small badge in the corner makes it a new cover.
+        let mut badge = small.clone();
+        let label = RgbImage::from_pixel(120, 40, Rgb([255, 255, 255]));
+        imageops::replace(&mut badge, &label, 20, 20);
+        assert!(!same_picture(&png, &jpeg(&badge, 90)));
+        // So does another shape.
+        let square = imageops::crop_imm(&small, 0, 0, 600, 600).to_image();
+        assert!(!same_picture(&png, &jpeg(&square, 90)));
+        // Files that can't be decoded must match exactly.
+        assert!(!same_picture(b"a", b"b") && same_picture(b"a", b"a"));
+    }
+
+    #[test]
+    fn unchanged_images_are_not_downloaded_again() {
+        use std::io::{BufRead, BufReader, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/c.jpg", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in server.incoming() {
+                let mut stream = stream.unwrap();
+                // Read the whole request before answering.
+                let request: Vec<String> = BufReader::new(&stream)
+                    .lines()
+                    .map(|l| l.unwrap().to_lowercase())
+                    .take_while(|l| !l.is_empty())
+                    .collect();
+                let known = request.iter().any(|l| l == "if-none-match: \"v1\"");
+                let reply = if known {
+                    "HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n"
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nETag: \"v1\"\r\n\
+                     Content-Length: 3\r\nConnection: close\r\n\r\nabc"
+                };
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+        });
+        let art = ArtClient::new(ArtworkKeys::default());
+        let Fetched::Image { bytes, etag } = art.fetch(&url, None).unwrap() else {
+            panic!("no image");
+        };
+        assert_eq!(bytes, b"abc");
+        assert_eq!(etag.as_deref(), Some("\"v1\""));
+        assert!(matches!(
+            art.fetch(&url, etag.as_deref()).unwrap(),
+            Fetched::Unchanged
+        ));
+        assert!(matches!(
+            art.fetch(&url, Some("\"v0\"")).unwrap(),
+            Fetched::Image { .. }
+        ));
     }
 
     #[test]

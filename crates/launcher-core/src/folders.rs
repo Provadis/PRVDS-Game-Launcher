@@ -200,9 +200,10 @@ fn looks_like_game(dir: &Path) -> bool {
 }
 
 fn holds_games(dir: &Path) -> bool {
+    // `Riot Games` has the Riot Client next to the games.
     subdirs(dir)
         .iter()
-        .any(|d| !is_part(d) && looks_like_game(d))
+        .any(|d| is_store_launcher(d) || (!is_part(d) && looks_like_game(d)))
 }
 
 /// The store whose traces lie in a game's folder. Epic comes before EA and

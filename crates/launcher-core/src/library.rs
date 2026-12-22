@@ -5,12 +5,15 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
+use crate::artwork::ArtKind;
 use crate::boards::{Board, BoardField, BoardLayout, normalize_background, normalize_fields};
 use crate::bookmarks::{Bookmark, BookmarkInput, BookmarkKind};
 use crate::connectors::{InstalledGame, match_existing};
 use crate::error::{Error, Result};
 use crate::folders::{Choice, GameFolder, process_exe_of};
-use crate::model::{Collection, Game, GamePatch, GameSource, NewGame, Platform, Session};
+use crate::model::{
+    ArtOrigin, ArtVersion, Collection, Game, GamePatch, GameSource, NewGame, Platform, Session,
+};
 use crate::query::{SavedView, ViewDefinition};
 use crate::util::{now, path_starts_with};
 
@@ -103,6 +106,24 @@ CREATE TABLE bookmarks (
 CREATE INDEX bookmarks_game ON bookmarks(game_id);
 ALTER TABLE games ADD COLUMN launch_with_bookmarks INTEGER NOT NULL DEFAULT 0;
 "#,
+    // 0.6: current and earlier covers and hero images.
+    r#"
+CREATE TABLE art (
+    id INTEGER PRIMARY KEY,
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    path TEXT NOT NULL,
+    source TEXT,
+    url TEXT,
+    etag TEXT,
+    chosen INTEGER NOT NULL DEFAULT 0,
+    replaced_at INTEGER
+);
+CREATE INDEX art_game ON art(game_id, kind);
+INSERT INTO art (game_id, kind, path) SELECT id, 'cover', cover_path FROM games WHERE cover_path IS NOT NULL;
+INSERT INTO art (game_id, kind, path) SELECT id, 'hero', hero_path FROM games WHERE hero_path IS NOT NULL;
+ALTER TABLE games ADD COLUMN art_checked_at INTEGER;
+"#,
     // 0.6: the user's own game folders and corrected services.
     r#"
 CREATE TABLE game_folders (
@@ -118,6 +139,9 @@ CREATE TABLE folder_choices (
 ALTER TABLE games ADD COLUMN store_platform TEXT;
 "#,
 ];
+
+/// How many replaced images are kept per game, separately for covers and heroes.
+pub const KEEP_PREVIOUS: usize = 10;
 
 /// A game's id with the clues for spotting its process.
 #[derive(Debug, Clone)]
@@ -137,6 +161,20 @@ const GAME_COLUMNS: &str = "id, name, platform, platform_id, shortcut_path, orig
     launch_with_bookmarks, store_platform";
 
 const BOOKMARK_COLUMNS: &str = "id, name, kind, target, args, enabled";
+
+const ART_COLUMNS: &str = "id, path, source, url, etag, chosen, replaced_at";
+
+fn art_from_row(row: &Row) -> rusqlite::Result<ArtVersion> {
+    Ok(ArtVersion {
+        id: row.get(0)?,
+        path: row.get(1)?,
+        source: row.get(2)?,
+        url: row.get(3)?,
+        etag: row.get(4)?,
+        chosen: row.get(5)?,
+        replaced_at: row.get(6)?,
+    })
+}
 
 fn bookmark_from_row(row: &Row) -> rusqlite::Result<Bookmark> {
     Ok(Bookmark {
@@ -563,8 +601,6 @@ impl Library {
         set!(p.hidden, "hidden");
         set!(p.install_dir, "install_dir");
         set!(p.process_exe, "process_exe");
-        set!(p.cover_path, "cover_path");
-        set!(p.hero_path, "hero_path");
         set!(p.genre, "genre");
         set!(p.release_year, "release_year");
         set!(p.developer, "developer");
@@ -574,8 +610,168 @@ impl Library {
         self.game(id)
     }
 
-    pub fn delete_game(&self, id: i64) -> Result<()> {
+    /// Deletes a game and returns its image files, which are no longer needed.
+    pub fn delete_game(&self, id: i64) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT path FROM art WHERE game_id = ?1")?;
+        let files = stmt
+            .query_map([id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         self.conn.execute("DELETE FROM games WHERE id = ?1", [id])?;
+        Ok(files)
+    }
+
+    // ---- covers and hero images ----------------------------------------------
+
+    /// The current image, then the earlier ones, last replaced first.
+    pub fn art_versions(&self, game_id: i64, kind: ArtKind) -> Result<Vec<ArtVersion>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {ART_COLUMNS} FROM art WHERE game_id = ?1 AND kind = ?2 \
+             ORDER BY replaced_at IS NOT NULL, replaced_at DESC, id DESC"
+        ))?;
+        let rows = stmt
+            .query_map(params![game_id, kind.as_str()], art_from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    pub fn current_art(&self, game_id: i64, kind: ArtKind) -> Result<Option<ArtVersion>> {
+        Ok(self
+            .art_versions(game_id, kind)?
+            .into_iter()
+            .find(|v| v.replaced_at.is_none()))
+    }
+
+    /// One of the game's own images.
+    pub fn art_version(&self, game_id: i64, art_id: i64) -> Result<ArtVersion> {
+        self.conn
+            .query_row(
+                &format!("SELECT {ART_COLUMNS} FROM art WHERE id = ?1 AND game_id = ?2"),
+                [art_id, game_id],
+                art_from_row,
+            )
+            .optional()?
+            .ok_or_else(|| Error::NotFound(format!("Bild {art_id}")))
+    }
+
+    /// Adds an image and makes it the current one. Also returns the files of
+    /// images that are now too old to keep.
+    pub fn add_art(
+        &self,
+        game_id: i64,
+        kind: ArtKind,
+        path: &str,
+        origin: &ArtOrigin,
+        chosen: bool,
+    ) -> Result<(Game, Vec<String>)> {
+        let tx = self.conn.unchecked_transaction()?;
+        // Not current yet: `make_current` takes over from the old one.
+        tx.execute(
+            "INSERT INTO art (game_id, kind, path, source, url, etag, replaced_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0)",
+            params![
+                game_id,
+                kind.as_str(),
+                path,
+                origin.source,
+                origin.url,
+                origin.etag
+            ],
+        )?;
+        self.make_current(game_id, tx.last_insert_rowid(), chosen)?;
+        let mut dropped = Vec::new();
+        for old in self
+            .art_versions(game_id, kind)?
+            .into_iter()
+            .skip(KEEP_PREVIOUS + 1)
+        {
+            tx.execute("DELETE FROM art WHERE id = ?1", [old.id])?;
+            dropped.push(old.path);
+        }
+        tx.commit()?;
+        Ok((self.game(game_id)?, dropped))
+    }
+
+    /// Makes an image the game already has the current one. `origin` updates
+    /// where it came from.
+    pub fn use_art(
+        &self,
+        game_id: i64,
+        art_id: i64,
+        chosen: bool,
+        origin: Option<&ArtOrigin>,
+    ) -> Result<Game> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.make_current(game_id, art_id, chosen)?;
+        if let Some(o) = origin {
+            tx.execute(
+                "UPDATE art SET source = ?1, url = ?2, etag = ?3 WHERE id = ?4",
+                params![o.source, o.url, o.etag, art_id],
+            )?;
+        }
+        tx.commit()?;
+        self.game(game_id)
+    }
+
+    /// Call within a transaction.
+    fn make_current(&self, game_id: i64, art_id: i64, chosen: bool) -> Result<()> {
+        let (kind, path): (String, String) = self
+            .conn
+            .query_row(
+                "SELECT kind, path FROM art WHERE id = ?1 AND game_id = ?2",
+                [art_id, game_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| Error::NotFound(format!("Bild {art_id}")))?;
+        self.conn.execute(
+            "UPDATE art SET replaced_at = ?1 \
+             WHERE game_id = ?2 AND kind = ?3 AND replaced_at IS NULL AND id <> ?4",
+            params![now(), game_id, kind, art_id],
+        )?;
+        self.conn.execute(
+            "UPDATE art SET replaced_at = NULL, chosen = ?1 WHERE id = ?2",
+            params![chosen, art_id],
+        )?;
+        let column = if kind == ArtKind::Hero.as_str() {
+            "hero_path"
+        } else {
+            "cover_path"
+        };
+        self.conn.execute(
+            &format!("UPDATE games SET {column} = ?1 WHERE id = ?2"),
+            params![path, game_id],
+        )?;
+        Ok(())
+    }
+
+    /// Lets the background check replace the current image, or keeps it.
+    pub fn set_art_chosen(&self, game_id: i64, kind: ArtKind, chosen: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE art SET chosen = ?1 WHERE game_id = ?2 AND kind = ?3 AND replaced_at IS NULL",
+            params![chosen, game_id, kind.as_str()],
+        )?;
+        Ok(())
+    }
+
+    /// Games whose images were last checked before `before`, longest ago first.
+    pub fn art_check_due(&self, before: i64) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM games WHERE COALESCE(art_checked_at, 0) < ?1 \
+             ORDER BY COALESCE(art_checked_at, 0), id",
+        )?;
+        let ids = stmt
+            .query_map([before], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
+
+    pub fn set_art_checked(&self, game_id: i64, at: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE games SET art_checked_at = ?1 WHERE id = ?2",
+            [at, game_id],
+        )?;
         Ok(())
     }
 
@@ -1061,6 +1257,35 @@ mod tests {
         assert_eq!(g.source, GameSource::Desktop);
         assert!(g.installed && g.launch_args.is_none());
         assert!(g.bookmarks.is_empty() && !g.launch_with_bookmarks);
+    }
+
+    #[test]
+    fn migration_keeps_existing_covers() {
+        let art = MIGRATIONS
+            .iter()
+            .position(|m| m.contains("CREATE TABLE art "))
+            .unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..art] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch(&format!(
+            "PRAGMA user_version = {art}; \
+             INSERT INTO games (name, platform, shortcut_path, added_at, cover_path) \
+             VALUES ('Old', 'steam', 'x.url', 1, '1-cover-1.jpg');"
+        ))
+        .unwrap();
+        let lib = Library::init(conn).unwrap();
+        let cover = lib.current_art(1, ArtKind::Cover).unwrap().unwrap();
+        assert_eq!(cover.path, "1-cover-1.jpg");
+        assert!(!cover.chosen && cover.source.is_none());
+        assert!(lib.current_art(1, ArtKind::Hero).unwrap().is_none());
+
+        // Never checked, so due right away; then not until later.
+        assert_eq!(lib.art_check_due(100).unwrap(), [1]);
+        lib.set_art_checked(1, 100).unwrap();
+        assert!(lib.art_check_due(100).unwrap().is_empty());
+        assert_eq!(lib.art_check_due(101).unwrap(), [1]);
     }
 
     #[test]

@@ -205,6 +205,24 @@ export interface ArtOption {
   source: string;
 }
 
+/** An image a game has or had. */
+export interface ArtVersion {
+  id: number;
+  path: string;
+  /** Name of the service, "own" for the user's images, null if unknown. */
+  source: string | null;
+  /** Picked by the user, so it is not replaced automatically. */
+  chosen: boolean;
+  /** When another image took its place; null for the current one. */
+  replacedAt: number | null;
+}
+
+export interface ArtHistory {
+  current: ArtVersion | null;
+  /** Last replaced first. */
+  previous: ArtVersion[];
+}
+
 export interface ArtworkKeys {
   steamgriddb: string | null;
   igdbClientId: string | null;
