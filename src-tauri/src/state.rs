@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use launcher_core::artwork::ArtClient;
 use launcher_core::bookmarks::LaunchGate;
+use launcher_core::covers::CoverStore;
 use launcher_core::importer::Importer;
 use launcher_core::library::Library;
 use launcher_core::playtime::Tracker;
@@ -43,6 +44,13 @@ impl AppState {
             launches: LaunchGate::default(),
             data_dir,
         })
+    }
+
+    pub fn covers(&self) -> CoverStore<'_> {
+        CoverStore {
+            lib: &self.lib,
+            dir: self.covers_dir(),
+        }
     }
 
     pub fn covers_dir(&self) -> PathBuf {

@@ -11,6 +11,14 @@ export const en: Record<string, string> = {
   "Zu den Einstellungen": "Go to settings",
   "Bild von {source} wählen": "Pick image from {source}",
   "Wird geladen …": "Loading …",
+  "Automatisch aktualisieren": "Update automatically",
+  "Übernimmt neue Bilder aus dem Store. Aus: Dieses Bild bleibt.": "Uses new images from the store. Off: this image stays.",
+  "Frühere Bilder": "Earlier images",
+  "Verfügbare Bilder": "Available images",
+  "Unbekannte Quelle": "Unknown source",
+  "bis {date}": "until {date}",
+  "Früheres Bild wiederherstellen ({source}, bis {date})": "Restore earlier image ({source}, until {date})",
+  "Dieses Bild gibt es nicht mehr": "This image no longer exists",
   "Cover für {name}": "Cover for {name}",
   "Hintergrundbild für {name}": "Background image for {name}",
   "Bilder und Videos": "Images and videos",
@@ -254,8 +262,8 @@ export const en: Record<string, string> = {
   "API-Keys gespeichert": "API keys saved",
   "Alle Spiele haben schon Cover und Metadaten": "All games already have covers and metadata",
   "Lade Cover und Metadaten für {n} Spiele …": "Loading covers and metadata for {n} games …",
-  "Cover und Titelbilder aller Spiele neu laden? Offizielle Store-Bilder haben Vorrang. Selbst gewählte Bilder werden dabei ersetzt.":
-    "Reload covers and header images for all games? Official store images take priority. Images you picked yourself will be replaced.",
+  "Cover und Titelbilder aller Spiele neu laden? Offizielle Store-Bilder haben Vorrang. Selbst gewählte Bilder werden dabei ersetzt, bleiben aber unter „Frühere Bilder“ erhalten.":
+    "Reload covers and header images for all games? Official store images take priority. Images you picked yourself will be replaced, but stay available under “Earlier images”.",
   "Lade Bilder für {n} Spiele neu …": "Reloading images for {n} games …",
   "Fertig, {n} Spiele ohne neue Bilder": "Done, {n} games without new images",
   "Update-Prüfung fehlgeschlagen: {error}": "Update check failed: {error}",
@@ -270,6 +278,9 @@ export const en: Record<string, string> = {
   "Cover und Metadaten": "Covers and metadata",
   "Ohne Key gibt es die offiziellen Store-Bilder: von Steam, von Epic (aus dem installierten Epic Launcher) und für Spiele anderer Launcher, die es auch auf Steam gibt. Für den Rest liefert IGDB die offizielle Box-Art samt Genre, Entwickler und Erscheinungsjahr, SteamGridDB springt ein, wo sonst nichts gefunden wird. Die Keys werden in der Windows-Anmeldeinformationsverwaltung gespeichert.":
     "Without a key you get the official store images: from Steam, from Epic (via the installed Epic launcher) and for games from other launchers that are also on Steam. For the rest, IGDB provides the official box art plus genre, developer and release year, and SteamGridDB steps in where nothing else is found. The keys are stored in the Windows Credential Manager.",
+  "Neue Cover aus den Stores automatisch übernehmen": "Use new covers from the stores automatically",
+  "Prüft jedes Spiel einmal am Tag. Selbst gewählte Bilder bleiben, ersetzte findest du in der Bildauswahl des Spiels.":
+    "Checks each game once a day. Images you picked yourself stay; replaced ones are in the game's image picker.",
   "SteamGridDB API-Key": "SteamGridDB API key",
   "IGDB Client-ID (Twitch)": "IGDB client ID (Twitch)",
   "IGDB Client-Secret": "IGDB client secret",

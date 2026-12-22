@@ -8,6 +8,7 @@ pub mod artwork;
 pub mod boards;
 pub mod bookmarks;
 pub mod connectors;
+pub mod covers;
 pub mod desktop_icons;
 pub mod epic;
 pub mod error;
