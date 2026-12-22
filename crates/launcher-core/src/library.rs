@@ -6,6 +6,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::boards::{Board, BoardField, BoardLayout, normalize_background, normalize_fields};
+use crate::bookmarks::{Bookmark, BookmarkInput, BookmarkKind};
 use crate::error::{Error, Result};
 use crate::model::{Collection, Game, GamePatch, GameSource, NewGame, Platform, Session};
 use crate::query::{SavedView, ViewDefinition};
@@ -86,6 +87,20 @@ CREATE TABLE boards (
     position INTEGER NOT NULL DEFAULT 0
 );
 "#,
+    // 0.6: links and programs to open before a game.
+    r#"
+CREATE TABLE bookmarks (
+    id INTEGER PRIMARY KEY,
+    game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    target TEXT NOT NULL,
+    args TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX bookmarks_game ON bookmarks(game_id);
+ALTER TABLE games ADD COLUMN launch_with_bookmarks INTEGER NOT NULL DEFAULT 0;
+"#,
 ];
 
 /// A game's id with the clues for spotting its process.
@@ -102,7 +117,21 @@ pub struct Library {
 
 const GAME_COLUMNS: &str = "id, name, platform, platform_id, shortcut_path, original_path, journal_id, \
     launch_target, install_dir, process_exe, cover_path, hero_path, added_at, last_played, play_count, \
-    playtime_secs, favorite, hidden, genre, release_year, developer, summary, launch_args, source, installed";
+    playtime_secs, favorite, hidden, genre, release_year, developer, summary, launch_args, source, installed, \
+    launch_with_bookmarks";
+
+const BOOKMARK_COLUMNS: &str = "id, name, kind, target, args, enabled";
+
+fn bookmark_from_row(row: &Row) -> rusqlite::Result<Bookmark> {
+    Ok(Bookmark {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        kind: BookmarkKind::parse(&row.get::<_, String>(2)?),
+        target: row.get(3)?,
+        args: row.get(4)?,
+        enabled: row.get(5)?,
+    })
+}
 
 fn game_from_row(row: &Row) -> rusqlite::Result<Game> {
     Ok(Game {
@@ -133,6 +162,8 @@ fn game_from_row(row: &Row) -> rusqlite::Result<Game> {
         summary: row.get(21)?,
         tags: Vec::new(),
         collections: Vec::new(),
+        bookmarks: Vec::new(),
+        launch_with_bookmarks: row.get(25)?,
     })
 }
 
@@ -247,6 +278,7 @@ impl Library {
             .ok_or_else(|| Error::NotFound(format!("Spiel {id}")))?;
         game.tags = self.tags_of(id)?;
         game.collections = self.collections_of(id)?;
+        game.bookmarks = self.bookmarks_of(id)?;
         Ok(game)
     }
 
@@ -280,6 +312,17 @@ impl Library {
         for (gid, cid) in cols {
             if let Some(&i) = index.get(&gid) {
                 games[i].collections.push(cid);
+            }
+        }
+        let mut mark_stmt = self.conn.prepare(&format!(
+            "SELECT {BOOKMARK_COLUMNS}, game_id FROM bookmarks ORDER BY id"
+        ))?;
+        let marks: Vec<(i64, Bookmark)> = mark_stmt
+            .query_map([], |r| Ok((r.get(6)?, bookmark_from_row(r)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (gid, mark) in marks {
+            if let Some(&i) = index.get(&gid) {
+                games[i].bookmarks.push(mark);
             }
         }
         Ok(games)
@@ -328,6 +371,7 @@ impl Library {
         set!(p.release_year, "release_year");
         set!(p.developer, "developer");
         set!(p.summary, "summary");
+        set!(p.launch_with_bookmarks, "launch_with_bookmarks");
         tx.commit()?;
         self.game(id)
     }
@@ -335,6 +379,68 @@ impl Library {
     pub fn delete_game(&self, id: i64) -> Result<()> {
         self.conn.execute("DELETE FROM games WHERE id = ?1", [id])?;
         Ok(())
+    }
+
+    // ---- bookmarks -------------------------------------------------------------
+
+    fn bookmarks_of(&self, game_id: i64) -> Result<Vec<Bookmark>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {BOOKMARK_COLUMNS} FROM bookmarks WHERE game_id = ?1 ORDER BY id"
+        ))?;
+        let rows = stmt
+            .query_map([game_id], bookmark_from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Adds a bookmark (`id` is `None`) or changes one of the game's own.
+    pub fn save_bookmark(
+        &self,
+        game_id: i64,
+        id: Option<i64>,
+        input: BookmarkInput,
+    ) -> Result<Game> {
+        let b = input.normalized()?;
+        let kind = b.kind.as_str();
+        match id {
+            None => {
+                self.conn.execute(
+                    "INSERT INTO bookmarks (game_id, name, kind, target, args, enabled) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![game_id, b.name, kind, b.target, b.args, b.enabled],
+                )?;
+            }
+            Some(id) => {
+                let changed = self.conn.execute(
+                    "UPDATE bookmarks SET name = ?1, kind = ?2, target = ?3, args = ?4, enabled = ?5 \
+                     WHERE id = ?6 AND game_id = ?7",
+                    params![b.name, kind, b.target, b.args, b.enabled, id, game_id],
+                )?;
+                if changed == 0 {
+                    return Err(Error::NotFound(format!("Bookmark {id}")));
+                }
+            }
+        }
+        self.game(game_id)
+    }
+
+    pub fn delete_bookmark(&self, game_id: i64, id: i64) -> Result<Game> {
+        self.conn.execute(
+            "DELETE FROM bookmarks WHERE id = ?1 AND game_id = ?2",
+            [id, game_id],
+        )?;
+        self.game(game_id)
+    }
+
+    /// Paths of all bookmarked programs.
+    pub fn bookmark_programs(&self) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT target FROM bookmarks WHERE kind = 'program'")?;
+        let rows = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
     }
 
     /// What the tracker needs to recognise each game.
@@ -756,6 +862,58 @@ mod tests {
         let g = &lib.games().unwrap()[0];
         assert_eq!(g.source, GameSource::Desktop);
         assert!(g.installed && g.launch_args.is_none());
+        assert!(g.bookmarks.is_empty() && !g.launch_with_bookmarks);
+    }
+
+    #[test]
+    fn bookmarks_belong_to_a_game() {
+        let lib = Library::open_in_memory().unwrap();
+        let g = lib.add_game(&new_game("Elden Ring")).unwrap();
+        let other = lib.add_game(&new_game("Hades II")).unwrap();
+        assert!(!g.launch_with_bookmarks);
+        let link = BookmarkInput {
+            name: "Wiki".into(),
+            kind: BookmarkKind::Link,
+            target: "wiki.example.com".into(),
+            args: None,
+            enabled: true,
+        };
+        let tool = BookmarkInput {
+            name: String::new(),
+            kind: BookmarkKind::Program,
+            target: r"C:\Tools\Map.exe".into(),
+            args: Some("--fullscreen".into()),
+            enabled: true,
+        };
+        lib.save_bookmark(g.id, None, link.clone()).unwrap();
+        let g = lib.save_bookmark(g.id, None, tool).unwrap();
+        assert_eq!(g.bookmarks.len(), 2);
+        assert_eq!(g.bookmarks[1].name, "Map");
+        assert_eq!(lib.bookmark_programs().unwrap(), [r"C:\Tools\Map.exe"]);
+
+        let id = g.bookmarks[0].id;
+        let off = BookmarkInput {
+            enabled: false,
+            ..link.clone()
+        };
+        let g = lib.save_bookmark(g.id, Some(id), off).unwrap();
+        assert!(!g.bookmarks[0].enabled);
+        // Not through another game.
+        assert!(lib.save_bookmark(other.id, Some(id), link).is_err());
+        lib.delete_bookmark(other.id, id).unwrap();
+
+        let on = GamePatch {
+            launch_with_bookmarks: Some(true),
+            ..Default::default()
+        };
+        let g = lib.update_game(g.id, &on).unwrap();
+        assert!(g.launch_with_bookmarks);
+        let listed = lib.games().unwrap();
+        assert_eq!(listed.iter().find(|x| x.id == g.id), Some(&g));
+
+        assert_eq!(lib.delete_bookmark(g.id, id).unwrap().bookmarks.len(), 1);
+        lib.delete_game(g.id).unwrap();
+        assert!(lib.bookmark_programs().unwrap().is_empty());
     }
 
     #[test]

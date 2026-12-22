@@ -119,7 +119,7 @@
   }
 
   async function restoreAll() {
-    if (!confirm(t("Wirklich ALLE Verknüpfungen zurück auf den Desktop legen? Desktop-Spiele werden dabei aus der Bibliothek entfernt."))) return;
+    if (!confirm(t("Wirklich ALLE Verknüpfungen zurück auf den Desktop legen? Desktop-Spiele werden dabei samt ihren Bookmarks aus der Bibliothek entfernt."))) return;
     restoring = true;
     // Otherwise the next start would tidy the launcher shortcuts away again.
     tidy = false;

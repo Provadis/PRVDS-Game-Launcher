@@ -4,6 +4,7 @@ import type {
   ArtOption,
   ArtworkKeys,
   Board,
+  BookmarkInput,
   Candidate,
   Collection,
   Game,
@@ -32,7 +33,14 @@ export const api = {
   queryGames: (query: GameQuery) => invoke<number[]>("query_games", { query }),
   getGame: (id: number) => invoke<Game>("get_game", { id }),
   updateGame: (id: number, patch: GamePatch) => invoke<Game>("update_game", { id, patch }),
-  launchGame: (id: number) => invoke<Game>("launch_game", { id }),
+  /** Null when the user cancelled. Without `withBookmarks` the game's default applies. */
+  launchGame: (id: number, withBookmarks: boolean | null = null) =>
+    invoke<Game | null>("launch_game", { id, withBookmarks }),
+  cancelLaunch: () => invoke<boolean>("cancel_launch"),
+  saveBookmark: (gameId: number, id: number | null, bookmark: BookmarkInput) =>
+    invoke<Game>("save_bookmark", { gameId, id, bookmark }),
+  deleteBookmark: (gameId: number, id: number) => invoke<Game>("delete_bookmark", { gameId, id }),
+  openBookmark: (gameId: number, id: number) => invoke<void>("open_bookmark", { gameId, id }),
   runningGames: () => invoke<number[]>("running_games"),
   sessions: (id: number) => invoke<Session[]>("sessions", { id }),
   tidyDesktop: () => invoke<Game[]>("tidy_desktop"),

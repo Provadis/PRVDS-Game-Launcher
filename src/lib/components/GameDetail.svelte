@@ -6,6 +6,7 @@
   import { formatPlaytime, placeholderColors, relativeDay } from "$lib/format";
   import { platformLabel, type ArtKind, type GamePatch } from "$lib/types";
   import ArtPicker from "./ArtPicker.svelte";
+  import BookmarksPanel from "./BookmarksPanel.svelte";
   import CollectionsPanel from "./CollectionsPanel.svelte";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
@@ -16,6 +17,8 @@
   let { id }: { id: number } = $props();
   let game = $derived(app.byId.get(id));
   let menuOpen = $state(false);
+  let launchMenu = $state(false);
+  let running = $derived(app.running.includes(id));
   let renaming = $state(false);
   let nameDraft = $state("");
   let picker = $state<ArtKind | null>(null);
@@ -99,8 +102,9 @@
   async function undo() {
     menuOpen = false;
     if (!game) return;
+    const bookmarksGone = game.bookmarks.length ? " " + t("Die Bookmarks werden gelöscht.") : "";
     if (game.source === "connector" || !game.journalId) {
-      if (!confirm(t("„{name}“ aus der Bibliothek entfernen? Das Spiel bleibt installiert, Spielzeit und Tags gehen verloren.", { name: game.name }) + (game.journalId ? " " + t("Die Desktop-Verknüpfung kommt zurück.") : ""))) return;
+      if (!confirm(t("„{name}“ aus der Bibliothek entfernen? Das Spiel bleibt installiert, Spielzeit und Tags gehen verloren.", { name: game.name }) + (game.journalId ? " " + t("Die Desktop-Verknüpfung kommt zurück.") : "") + bookmarksGone)) return;
       try {
         await api.removeGame(game.id);
         app.remove(game.id);
@@ -111,7 +115,7 @@
       }
       return;
     }
-    if (!confirm(t("„{name}“ zurück auf den Desktop legen und aus der Bibliothek entfernen?", { name: game.name }))) return;
+    if (!confirm(t("„{name}“ zurück auf den Desktop legen und aus der Bibliothek entfernen?", { name: game.name }) + bookmarksGone)) return;
     try {
       const path = await api.undoImport(game.id);
       app.remove(game.id);
@@ -123,7 +127,7 @@
   }
 </script>
 
-<svelte:window onclick={() => (menuOpen = false)} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} />
+<svelte:window onclick={() => (menuOpen = launchMenu = false)} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} />
 
 {#if game}
   <div class="detail scroll" style="--a: {colors[0]}; --b: {colors[1]}">
@@ -159,10 +163,32 @@
           <h1>{game.name}</h1>
         {/if}
         <div class="actions">
-          <button class="btn big primary" onclick={() => app.launch(game.id)}>
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
-            {app.running.includes(game.id) ? t("Läuft gerade") : t("Spielen")}
-          </button>
+          <div class="menu-wrap split" class:joined={game.bookmarks.length > 0}>
+            <button class="btn big primary" onclick={() => app.launch(game.id)} disabled={!!app.launching}>
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
+              {running ? t("Läuft gerade") : t("Spielen")}
+            </button>
+            {#if game.bookmarks.length}
+              <button
+                class="btn big primary icon"
+                aria-label={t("Anders starten")}
+                title={t("Anders starten")}
+                aria-expanded={launchMenu}
+                disabled={!!app.launching || running}
+                onclick={(e) => {
+                  e.stopPropagation();
+                  menuOpen = false;
+                  launchMenu = !launchMenu;
+                }}><Icon name="chevronDown" size={20} /></button>
+              {#if launchMenu}
+                <div class="menu" role="menu">
+                  <button role="menuitem" onclick={() => { launchMenu = false; app.launch(game.id, !game.launchWithBookmarks); }}>
+                    <Icon name={game.launchWithBookmarks ? "gamepad" : "link"} />{game.launchWithBookmarks ? t("Diesmal nur das Spiel starten") : t("Diesmal mit Bookmarks starten")}
+                  </button>
+                </div>
+              {/if}
+            {/if}
+          </div>
           <button
             class="btn big icon fav"
             class:on={game.favorite}
@@ -178,6 +204,7 @@
               aria-expanded={menuOpen}
               onclick={(e) => {
                 e.stopPropagation();
+                launchMenu = false;
                 menuOpen = !menuOpen;
               }}><Icon name="more" size={22} stroke={3} /></button>
             {#if menuOpen}
@@ -203,6 +230,7 @@
         <div><dt>{t("Starts")}</dt><dd>{game.playCount}</dd></div>
       </dl>
     </div>
+    <BookmarksPanel {game} />
     <div class="cols">
       <PlaytimePanel {game} />
       <TrackingPanel {game} />
@@ -369,6 +397,18 @@
   .menu-wrap {
     position: relative;
   }
+  .split {
+    display: flex;
+    gap: 2px;
+  }
+  .split.joined > .btn:first-child {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .split > .btn.icon {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
   .menu {
     position: absolute;
     top: calc(100% + 8px);
@@ -392,6 +432,7 @@
     border-radius: 8px;
     background: transparent;
     text-align: left;
+    white-space: nowrap;
     font-size: 14px;
   }
   .menu button:disabled {

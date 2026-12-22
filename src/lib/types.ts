@@ -18,6 +18,29 @@ export function platformLabel(p: Platform): string {
 
 export type GameSource = "desktop" | "connector";
 
+export type BookmarkKind = "link" | "program";
+
+export interface BookmarkInput {
+  name: string;
+  kind: BookmarkKind;
+  /** Web address or path of the program. */
+  target: string;
+  args: string | null;
+  /** Opened when the game starts with bookmarks. */
+  enabled: boolean;
+}
+
+export interface Bookmark extends BookmarkInput {
+  id: number;
+}
+
+/** A launch that opens bookmarks first. */
+export interface LaunchProgress {
+  gameId: number;
+  /** Null while the bookmarks are still opening. */
+  startsInMs: number | null;
+}
+
 export interface Game {
   id: number;
   name: string;
@@ -48,6 +71,9 @@ export interface Game {
   summary: string | null;
   tags: string[];
   collections: number[];
+  bookmarks: Bookmark[];
+  /** Whether a normal start opens the bookmarks first. */
+  launchWithBookmarks: boolean;
 }
 
 export type GamePatch = Partial<{
@@ -56,6 +82,7 @@ export type GamePatch = Partial<{
   hidden: boolean;
   installDir: string | null;
   processExe: string | null;
+  launchWithBookmarks: boolean;
 }>;
 
 export interface Collection {

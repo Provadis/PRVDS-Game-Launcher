@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use launcher_core::artwork::ArtClient;
+use launcher_core::bookmarks::LaunchGate;
 use launcher_core::importer::Importer;
 use launcher_core::library::Library;
 use launcher_core::playtime::Tracker;
@@ -13,6 +14,7 @@ pub struct AppState {
     pub art: ArtClient,
     pub secrets: SecretStore,
     pub tracker: Mutex<Tracker>,
+    pub launches: LaunchGate,
     pub data_dir: PathBuf,
 }
 
@@ -38,6 +40,7 @@ impl AppState {
             art,
             secrets,
             tracker: Mutex::new(Tracker::new()),
+            launches: LaunchGate::default(),
             data_dir,
         })
     }

@@ -106,6 +106,10 @@ impl Matcher {
     }
 }
 
+fn path_key(path: &str) -> String {
+    path.replace('/', "\\").to_lowercase()
+}
+
 /// Whether a folder names one game rather than a drive or a folder many
 /// games share.
 fn is_specific_dir(dir: &str) -> bool {
@@ -170,6 +174,9 @@ pub struct Tracker {
     watches: HashMap<i64, Watch>,
     /// Every game in the library, for spotting games started elsewhere.
     library: Vec<(i64, Matcher)>,
+    /// Bookmarked programs (lower case paths). One that lives in a game's
+    /// folder, like a mod tool, is not the game.
+    helpers: HashSet<String>,
 }
 
 impl Tracker {
@@ -210,7 +217,43 @@ impl Tracker {
             .collect();
     }
 
+    /// Programs that must not count as a game just because of their folder.
+    pub fn set_helpers(&mut self, paths: impl IntoIterator<Item = String>) {
+        self.helpers = paths.into_iter().map(|p| path_key(&p)).collect();
+    }
+
+    fn is_helper(&self, p: &ProcInfo) -> bool {
+        let Some(exe) = &p.exe else { return false };
+        if !self.helpers.contains(&path_key(exe)) {
+            return false;
+        }
+        // Unless it is the exe of a game itself.
+        let name = file_name_of(exe);
+        !self
+            .library
+            .iter()
+            .map(|(_, m)| m)
+            .chain(self.watches.values().map(|w| &w.matcher))
+            .filter_map(|m| m.exe_name.as_deref())
+            .any(|e| e.eq_ignore_ascii_case(name))
+    }
+
+    /// Whether the game runs or was just launched, going by a fresh snapshot
+    /// too: a game started elsewhere may not have been noticed yet.
+    pub fn is_active(&self, game_id: i64, matcher: &Matcher, procs: &[ProcInfo]) -> bool {
+        self.watches.contains_key(&game_id)
+            || matcher
+                .for_detection()
+                .is_some_and(|m| procs.iter().any(|p| m.matches(p) && !self.is_helper(p)))
+    }
+
     pub fn tick(&mut self, procs: &[ProcInfo], now: i64) -> Vec<TrackerEvent> {
+        let procs: Vec<ProcInfo> = procs
+            .iter()
+            .filter(|p| !self.is_helper(p))
+            .cloned()
+            .collect();
+        let procs = procs.as_slice();
         let mut events = self.detect(procs, now);
         let mut done = Vec::new();
         for (&game_id, w) in self.watches.iter_mut() {
@@ -521,6 +564,31 @@ mod tests {
                 detected: true
             }]
         );
+    }
+
+    #[test]
+    fn bookmarked_programs_are_not_the_game() {
+        let tool = proc(7, r"D:\SteamLibrary\steamapps\common\Valheim\ModTool.exe");
+        let game = proc(8, r"D:\SteamLibrary\steamapps\common\Valheim\valheim.exe");
+        let mut t = Tracker::new();
+        t.set_library([(1, matcher())]);
+        t.set_helpers(["d:/SteamLibrary/steamapps/common/Valheim/modtool.exe".into()]);
+        assert!(!t.is_active(1, &matcher(), std::slice::from_ref(&tool)));
+        assert!(t.tick(std::slice::from_ref(&tool), 10).is_empty());
+        // Started elsewhere and not noticed by a tick yet.
+        assert!(t.is_active(1, &matcher(), &[tool.clone(), game.clone()]));
+        assert_eq!(t.tick(&[tool.clone(), game], 20).len(), 1);
+        assert!(t.is_active(1, &matcher(), &[]));
+        // The game ends although the tool stays open.
+        assert_eq!(t.tick(std::slice::from_ref(&tool), 60).len(), 1);
+
+        // A bookmark on the game's own exe does not hide the game.
+        let own = Matcher {
+            install_dir: None,
+            exe_name: Some("ModTool.exe".into()),
+        };
+        t.set_library([(1, own)]);
+        assert_eq!(t.tick(&[tool], 100).len(), 1);
     }
 
     #[test]
