@@ -3,7 +3,8 @@
   import { untrack } from "svelte";
   import { api } from "$lib/api";
   import { app } from "$lib/state.svelte";
-  import type { Game } from "$lib/types";
+  import { open } from "@tauri-apps/plugin-dialog";
+  import { PLATFORMS, type Game, type GamePatch, type Platform } from "$lib/types";
 
   let { game }: { game: Game } = $props();
   // Editable copies; the detail page is re-created per game.
@@ -11,24 +12,48 @@
   let exe = $state(untrack(() => game.processExe ?? ""));
   let dirty = $derived(dir !== (game.installDir ?? "") || exe !== (game.processExe ?? ""));
 
-  async function save(e: SubmitEvent) {
-    e.preventDefault();
+  async function patch(p: GamePatch) {
     try {
-      app.upsert(await api.updateGame(game.id, { installDir: dir.trim() || null, processExe: exe.trim() || null }));
+      app.upsert(await api.updateGame(game.id, p));
       app.toast(t("Gespeichert"));
     } catch (err) {
       app.error(err);
     }
+  }
+
+  async function pickExe() {
+    const path = await open({
+      multiple: false,
+      defaultPath: game.installDir ?? undefined,
+      filters: [{ name: t("Programme"), extensions: ["exe", "bat", "cmd"] }],
+    });
+    if (typeof path === "string") await patch({ launchExe: path });
+  }
+
+  async function save(e: SubmitEvent) {
+    e.preventDefault();
+    await patch({ installDir: dir.trim() || null, processExe: exe.trim() || null });
   }
 </script>
 
 <form class="panel" onsubmit={save}>
   <h2>{t("Details")}</h2>
   <dl>
+    <dt><label for="platform">{t("Dienst")}</label></dt>
+    <dd>
+      <select id="platform" class="input" value={game.platform} onchange={(e) => patch({ platform: e.currentTarget.value as Platform })}>
+        {#each PLATFORMS as p (p.id)}<option value={p.id}>{t(p.label)}</option>{/each}
+      </select>
+    </dd>
     <dt>{t("Start über")}</dt>
-    <dd>{game.launchTarget ?? game.shortcutPath}</dd>
-    <dt>{t("Verknüpfung")}</dt>
-    <dd>{game.shortcutPath}</dd>
+    <dd>
+      {game.launchTarget ?? game.shortcutPath}
+      {#if game.source === "folder"}<button class="btn small" type="button" onclick={pickExe}>{t("Startdatei ändern …")}</button>{/if}
+    </dd>
+    {#if game.shortcutPath}
+      <dt>{t("Verknüpfung")}</dt>
+      <dd>{game.shortcutPath}</dd>
+    {/if}
     {#if game.originalPath}
       <dt>{t("Ursprünglich")}</dt>
       <dd>{game.originalPath}</dd>
@@ -73,6 +98,16 @@
     font-family: ui-monospace, monospace;
     font-size: 13px;
     overflow-wrap: anywhere;
+  }
+  select {
+    width: 200px;
+    font-family: var(--font);
+  }
+  .small {
+    font-family: var(--font);
+    margin-left: 8px;
+    padding: 4px 10px;
+    font-size: 12px;
   }
   p {
     margin: 0;

@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use crate::epic::{self, EpicPaths};
 use crate::locate::{riot_product_info, steam_roots, vdf_values};
 use crate::model::{Game, GameSource, Platform};
-use crate::util::{file_name_of, normalize_name};
+use crate::scanner::{ShortcutInfo, ShortcutKind, detect_platform};
+use crate::util::{file_name_of, normalize_name, path_key, path_starts_with};
 
 /// How a connector game is started.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,15 +32,24 @@ pub enum Launch {
 pub struct InstalledGame {
     pub platform: Platform,
     /// Store id (Steam AppID, Epic app name, Ubisoft id, Riot product, ...).
+    /// Empty if unknown, which only happens for games from the user's folders.
     pub platform_id: String,
     pub name: String,
     pub install_dir: Option<String>,
     pub launch: Launch,
     /// Game process for the playtime tracker, if known.
     pub process_exe: Option<String>,
+    /// Found in a folder the user added, not reported by a launcher.
+    #[serde(default)]
+    pub from_folder: bool,
 }
 
 impl InstalledGame {
+    /// The store id, if known.
+    pub fn store_id(&self) -> Option<&str> {
+        Some(self.platform_id.as_str()).filter(|id| !id.is_empty())
+    }
+
     /// `(launch_target, launch_args)` as stored in the library.
     pub fn launch_parts(&self) -> (String, Option<String>) {
         match &self.launch {
@@ -70,6 +80,10 @@ pub struct Scan {
     /// Launchers whose data is missing or damaged. That a game of theirs is
     /// not in `games` says nothing about whether it is installed.
     pub unreadable: Vec<Platform>,
+    /// The user's folders that were searched.
+    pub folders: Vec<String>,
+    /// The user's folders that can't be reached right now.
+    pub offline: Vec<String>,
 }
 
 /// All installed games of the given launchers.
@@ -112,6 +126,7 @@ pub fn scan(platforms: &[Platform]) -> Scan {
     Scan {
         games: out,
         unreadable,
+        ..Default::default()
     }
 }
 
@@ -121,11 +136,7 @@ pub fn scan(platforms: &[Platform]) -> Scan {
 pub fn drop_store_duplicates(games: Vec<InstalledGame>) -> Vec<InstalledGame> {
     let is_store = |p: Platform| matches!(p, Platform::Steam | Platform::Epic);
     let is_publisher = |p: Platform| matches!(p, Platform::Ea | Platform::Ubisoft);
-    let dir_key = |g: &InstalledGame| {
-        g.install_dir
-            .as_deref()
-            .map(|d| d.replace('/', "\\").trim_end_matches('\\').to_lowercase())
-    };
+    let dir_key = |g: &InstalledGame| g.install_dir.as_deref().map(path_key);
     let (mut stores, rest): (Vec<_>, Vec<_>) =
         games.into_iter().partition(|g| is_store(g.platform));
     let mut out = Vec::new();
@@ -190,24 +201,31 @@ pub fn steam_games(roots: &[PathBuf]) -> Vec<InstalledGame> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for lib in libraries {
-        let steamapps = lib.join("steamapps");
-        let Ok(dir) = std::fs::read_dir(&steamapps) else {
-            continue;
-        };
-        for entry in dir.flatten() {
-            let name = entry.file_name().to_string_lossy().to_lowercase();
-            if !(name.starts_with("appmanifest_") && name.ends_with(".acf")) {
-                continue;
-            }
-            if let Ok(text) = std::fs::read_to_string(entry.path())
-                && let Some(g) = parse_appmanifest(&text, &steamapps)
-                && seen.insert(g.platform_id.clone())
-            {
-                out.push(g);
-            }
-        }
+        let games = steam_library_games(&lib.join("steamapps"));
+        out.extend(
+            games
+                .into_iter()
+                .filter(|g| seen.insert(g.platform_id.clone())),
+        );
     }
     out
+}
+
+/// The games of a single Steam library.
+pub fn steam_library_games(steamapps: &Path) -> Vec<InstalledGame> {
+    let Ok(dir) = std::fs::read_dir(steamapps) else {
+        return Vec::new();
+    };
+    dir.flatten()
+        .filter(|entry| {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            name.starts_with("appmanifest_") && name.ends_with(".acf")
+        })
+        .filter_map(|entry| {
+            let text = std::fs::read_to_string(entry.path()).ok()?;
+            parse_appmanifest(&text, steamapps)
+        })
+        .collect()
 }
 
 /// One `appmanifest_<id>.acf`. Only fully installed games, no tools.
@@ -242,6 +260,7 @@ pub fn parse_appmanifest(text: &str, steamapps: &Path) -> Option<InstalledGame> 
                 .into_owned(),
         ),
         process_exe: None,
+        from_folder: false,
     })
 }
 
@@ -262,25 +281,30 @@ pub fn ea_games(entries: &[UninstallEntry]) -> Vec<InstalledGame> {
     entries
         .iter()
         .filter(|e| e.publisher.to_lowercase().contains("electronic arts"))
-        .filter_map(|e| {
-            let dir = Path::new(&e.install_location);
-            let xml =
-                std::fs::read_to_string(dir.join("__Installer").join("installerdata.xml")).ok()?;
-            let exe = ea_exe_from_installerdata(&xml)?;
-            let path = dir.join(&exe);
-            Some(InstalledGame {
-                platform: Platform::Ea,
-                platform_id: ea_content_id(&xml).unwrap_or_else(|| normalize_name(&e.name)),
-                name: e.name.clone(),
-                install_dir: Some(e.install_location.clone()),
-                process_exe: Some(file_name_of(&exe).to_string()),
-                launch: Launch::Exe {
-                    path: path.to_string_lossy().into_owned(),
-                    args: String::new(),
-                },
-            })
-        })
+        .filter_map(|e| ea_game_in(Path::new(&e.install_location), Some(&e.name)))
         .collect()
+}
+
+/// The EA game installed in `dir`. Without a name the folder's is used.
+pub fn ea_game_in(dir: &Path, name: Option<&str>) -> Option<InstalledGame> {
+    let xml = std::fs::read_to_string(dir.join("__Installer").join("installerdata.xml")).ok()?;
+    let exe = ea_exe_from_installerdata(&xml)?;
+    let install_dir = dir.to_string_lossy().into_owned();
+    let name = name
+        .unwrap_or_else(|| file_name_of(&install_dir))
+        .to_string();
+    Some(InstalledGame {
+        platform: Platform::Ea,
+        platform_id: ea_content_id(&xml).unwrap_or_else(|| normalize_name(&name)),
+        name,
+        process_exe: Some(file_name_of(&exe).to_string()),
+        launch: Launch::Exe {
+            path: dir.join(&exe).to_string_lossy().into_owned(),
+            args: String::new(),
+        },
+        install_dir: Some(install_dir),
+        from_folder: false,
+    })
 }
 
 /// `<filePath>[HKEY_LOCAL_MACHINE\SOFTWARE\...\Install Dir]bf6.exe</filePath>` → `bf6.exe`.
@@ -358,6 +382,7 @@ pub fn battlenet_games(entries: &[UninstallEntry]) -> Vec<InstalledGame> {
                 install_dir: Some(e.install_location.clone()),
                 launch,
                 process_exe: None,
+                from_folder: false,
             })
         })
         .collect()
@@ -401,6 +426,7 @@ pub fn riot_games(riot_data: &Path) -> Vec<InstalledGame> {
             platform_id: product.to_string(),
             name: riot_name(product),
             install_dir: Some(install),
+            from_folder: false,
             process_exe: riot_product_info(product).map(|(_, exe)| exe.to_string()),
             launch: Launch::Exe {
                 path: client.clone(),
@@ -458,28 +484,42 @@ fn riot_name(product: &str) -> String {
 
 // ---- Matching with the library ------------------------------------------------
 
-/// The library game a found game belongs to: same store id, or (for desktop
-/// imports without id) same platform and name.
+/// The library game a found game belongs to: same store id, else the same
+/// folder, else (for desktop imports without id) same platform and name.
 pub fn match_existing<'a>(found: &InstalledGame, games: &'a [Game]) -> Option<&'a Game> {
+    let wanted = normalize_name(&found.name);
+    let same_id = |g: &Game| match (g.platform_id.as_deref(), found.store_id()) {
+        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        _ => false,
+    };
+    let same_dir = |g: &Game| match (g.install_dir.as_deref(), found.install_dir.as_deref()) {
+        // A desktop import may only know the subfolder of the exe.
+        (Some(a), Some(b)) if found.from_folder => path_starts_with(a, b),
+        (Some(a), Some(b)) => !b.is_empty() && path_key(a) == path_key(b),
+        _ => false,
+    };
+    // Some stores install several games into one folder.
+    let other_id = |g: &Game| {
+        g.platform == found.platform
+            && g.platform_id.is_some()
+            && found.store_id().is_some()
+            && !same_id(g)
+    };
     games
         .iter()
-        .find(|g| {
-            g.platform == found.platform
-                && g.platform_id
-                    .as_deref()
-                    .is_some_and(|id| id.eq_ignore_ascii_case(&found.platform_id))
-        })
+        .find(|g| g.platform == found.platform && same_id(g))
+        .or_else(|| games.iter().find(|g| same_dir(g) && !other_id(g)))
         .or_else(|| {
-            let wanted = normalize_name(&found.name);
             games.iter().find(|g| {
-                (g.platform == found.platform || g.platform == Platform::Other)
-                    && normalize_name(&g.name) == wanted
+                // Also with an id, for games whose platform the user corrected.
+                normalize_name(&g.name) == wanted
+                    && (g.platform == found.platform || g.platform == Platform::Other || same_id(g))
             })
         })
 }
 
-/// Launcher games in the library that are no longer installed. Games of a
-/// launcher that could not be read are left alone.
+/// Games found by a scan that are no longer installed. Games of a launcher
+/// or on a drive that could not be read are left alone.
 pub fn uninstalled<'a>(scan: &Scan, games: &'a [Game]) -> Vec<&'a Game> {
     let seen: HashSet<i64> = scan
         .games
@@ -487,11 +527,48 @@ pub fn uninstalled<'a>(scan: &Scan, games: &'a [Game]) -> Vec<&'a Game> {
         .filter_map(|f| match_existing(f, games))
         .map(|g| g.id)
         .collect();
+    let within = |g: &Game, dirs: &[String]| {
+        g.install_dir
+            .as_deref()
+            .is_some_and(|d| dirs.iter().any(|f| path_starts_with(d, f)))
+    };
     games
         .iter()
-        .filter(|g| g.source == GameSource::Connector && g.installed)
-        .filter(|g| !seen.contains(&g.id) && !scan.unreadable.contains(&g.platform))
+        .filter(|g| g.source != GameSource::Desktop && g.installed)
+        .filter(|g| !seen.contains(&g.id) && !within(g, &scan.offline))
+        .filter(|g| match g.source {
+            GameSource::Folder => {
+                let by_store = g
+                    .launch_target
+                    .as_deref()
+                    .is_some_and(|t| t.contains("://"));
+                // Launchers may leave the folder behind when they uninstall.
+                is_dir_gone(g) || (by_store && within(g, &scan.folders))
+            }
+            _ => !scan.unreadable.contains(&store_of(g)),
+        })
         .collect()
+}
+
+/// Whether the game's folder is gone while its drive is there. Holds for
+/// games whose folder the user took off the list, too.
+fn is_dir_gone(g: &Game) -> bool {
+    let Some(dir) = g.install_dir.as_deref().map(Path::new) else {
+        return false;
+    };
+    !dir.exists() && dir.ancestors().last().is_some_and(Path::exists)
+}
+
+/// The launcher a game starts through, also if the user corrected the platform.
+fn store_of(g: &Game) -> Platform {
+    let info = ShortcutInfo {
+        target: g.launch_target.clone().filter(|t| t.contains("://")),
+        ..Default::default()
+    };
+    match detect_platform(ShortcutKind::Url, &info) {
+        (Platform::Other, _) => g.platform,
+        (store, _) => store,
+    }
 }
 
 // ---- Windows registry -------------------------------------------------------
@@ -572,6 +649,7 @@ mod os {
                     name,
                     install_dir: Some(dir),
                     process_exe: None,
+                    from_folder: false,
                 })
             })
             .collect()
@@ -729,6 +807,7 @@ mod tests {
             install_dir: Some(dir.into()),
             launch: Launch::Url { url: String::new() },
             process_exe: exe.map(Into::into),
+            from_folder: false,
         };
         let found = vec![
             g(
@@ -916,6 +995,7 @@ mod tests {
         let mut scan = Scan {
             games: vec![parse_appmanifest(ACF, Path::new("x")).unwrap()],
             unreadable: vec![Platform::Epic],
+            ..Default::default()
         };
         let ids =
             |scan: &Scan| -> Vec<i64> { uninstalled(scan, &games).iter().map(|g| g.id).collect() };

@@ -16,7 +16,7 @@ export function platformLabel(p: Platform): string {
   return t(PLATFORMS.find((x) => x.id === p)?.label ?? p);
 }
 
-export type GameSource = "desktop" | "connector";
+export type GameSource = "desktop" | "connector" | "folder";
 
 export type BookmarkKind = "link" | "program";
 
@@ -51,7 +51,7 @@ export interface Game {
   journalId: string | null;
   launchTarget: string | null;
   launchArgs: string | null;
-  /** "desktop": imported shortcut, "connector": read from a launcher. */
+  /** "desktop": imported shortcut, "connector": read from a launcher, "folder": found in an own folder. */
   source: GameSource;
   /** False once a launcher sync no longer finds the game. */
   installed: boolean;
@@ -80,6 +80,10 @@ export type GamePatch = Partial<{
   name: string;
   favorite: boolean;
   hidden: boolean;
+  /** Corrected by the user; later scans leave it alone. */
+  platform: Platform;
+  /** Program to start, for games without a shortcut. */
+  launchExe: string;
   installDir: string | null;
   processExe: string | null;
   launchWithBookmarks: boolean;
@@ -234,24 +238,58 @@ export interface UpdateCheck {
   update: UpdateInfo | null;
 }
 
-/** Launchers the connectors can read. */
-export const CONNECTOR_PLATFORMS: Platform[] = ["steam", "epic", "ubisoft", "ea", "battlenet", "riot"];
-
 export type Launch = { kind: "url"; url: string } | { kind: "exe"; path: string; args: string };
 
 export interface InstalledGame {
   platform: Platform;
+  /** Empty if unknown (games from own folders). */
   platformId: string;
   name: string;
   installDir: string | null;
   launch: Launch;
   processExe: string | null;
+  fromFolder: boolean;
+}
+
+/** A correction for a game found in an own folder. */
+export interface FolderChoice {
+  platform: Platform | null;
+  /** Program to start; null for the suggested way. */
+  exe: string | null;
+}
+
+export interface FolderGame {
+  /** As recognised, without corrections. */
+  detected: InstalledGame;
+  /** Programs that could be the game, best guess first. */
+  exes: string[];
+  folderPlatform: Platform | null;
+  choice: FolderChoice;
+}
+
+/** A folder the user added in the settings. */
+export interface GameFolder {
+  id: number;
+  path: string;
+  /** Set by the user; null: recognised automatically. */
+  platform: Platform | null;
+  /** False if it can't be reached, e.g. on an unplugged drive. */
+  available: boolean;
+  detected: { platform: Platform; games: number }[];
 }
 
 export interface LauncherCandidate {
   game: InstalledGame;
   /** Library game it matches, if any. */
   existingId: number | null;
+  /** Set for games from own folders. */
+  folder: FolderGame | null;
+}
+
+export interface LauncherScan {
+  games: LauncherCandidate[];
+  /** Own folders that can't be reached right now. */
+  offline: string[];
 }
 
 export interface SyncReport {

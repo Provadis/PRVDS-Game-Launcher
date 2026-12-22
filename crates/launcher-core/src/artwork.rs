@@ -109,9 +109,10 @@ impl ArtClient {
     }
 
     fn steam_id(game: &Game) -> Option<&str> {
-        (game.platform == Platform::Steam)
-            .then_some(game.platform_id.as_deref())
-            .flatten()
+        // After a corrected platform the id may still be another store's.
+        game.platform_id
+            .as_deref()
+            .filter(|id| game.platform == Platform::Steam && id.bytes().all(|b| b.is_ascii_digit()))
     }
 
     /// Official store art: Steam for Steam games, the Epic catalog for Epic

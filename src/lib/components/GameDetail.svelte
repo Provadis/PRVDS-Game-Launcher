@@ -103,7 +103,7 @@
     menuOpen = false;
     if (!game) return;
     const bookmarksGone = game.bookmarks.length ? " " + t("Die Bookmarks werden gelöscht.") : "";
-    if (game.source === "connector" || !game.journalId) {
+    if (game.source !== "desktop" || !game.journalId) {
       if (!confirm(t("„{name}“ aus der Bibliothek entfernen? Das Spiel bleibt installiert, Spielzeit und Tags gehen verloren.", { name: game.name }) + (game.journalId ? " " + t("Die Desktop-Verknüpfung kommt zurück.") : "") + bookmarksGone)) return;
       try {
         await api.removeGame(game.id);

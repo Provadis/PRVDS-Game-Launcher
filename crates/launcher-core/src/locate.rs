@@ -331,6 +331,7 @@ mod tests {
             install_dir: Some(r"C:\Program Files\Epic Games\Fortnite".into()),
             launch: Launch::Url { url: String::new() },
             process_exe: Some("FortniteLauncher.exe".into()),
+            from_folder: false,
         }];
         let info = epic_lookup(&installed, "Fortnite:4fe75bbc:Fortnite", "").unwrap();
         assert_eq!(

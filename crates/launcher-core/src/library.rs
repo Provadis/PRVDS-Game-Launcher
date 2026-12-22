@@ -8,9 +8,10 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::boards::{Board, BoardField, BoardLayout, normalize_background, normalize_fields};
 use crate::bookmarks::{Bookmark, BookmarkInput, BookmarkKind};
 use crate::error::{Error, Result};
+use crate::folders::{Choice, Choices, GameFolder};
 use crate::model::{Collection, Game, GamePatch, GameSource, NewGame, Platform, Session};
 use crate::query::{SavedView, ViewDefinition};
-use crate::util::now;
+use crate::util::{now, path_key};
 
 const MIGRATIONS: &[&str] = &[
     r#"
@@ -100,6 +101,20 @@ CREATE TABLE bookmarks (
 );
 CREATE INDEX bookmarks_game ON bookmarks(game_id);
 ALTER TABLE games ADD COLUMN launch_with_bookmarks INTEGER NOT NULL DEFAULT 0;
+"#,
+    // The user's own game folders, and corrections to what is found in them.
+    r#"
+CREATE TABLE game_folders (
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL,
+    platform TEXT
+);
+CREATE TABLE folder_choices (
+    dir_key TEXT PRIMARY KEY,
+    platform TEXT,
+    exe TEXT
+);
+ALTER TABLE games ADD COLUMN platform_manual INTEGER NOT NULL DEFAULT 0;
 "#,
 ];
 
@@ -249,13 +264,13 @@ impl Library {
         &self,
         id: i64,
         platform: Platform,
-        platform_id: &str,
+        platform_id: Option<&str>,
         install_dir: Option<&str>,
         process_exe: Option<&str>,
     ) -> Result<Game> {
         self.conn.execute(
             "UPDATE games SET \
-               platform = CASE WHEN platform = 'other' THEN ?2 ELSE platform END, \
+               platform = CASE WHEN platform = 'other' AND NOT platform_manual THEN ?2 ELSE platform END, \
                platform_id = COALESCE(platform_id, ?3), \
                install_dir = COALESCE(install_dir, ?4), \
                process_exe = COALESCE(process_exe, ?5), \
@@ -361,6 +376,19 @@ impl Library {
                 params![name, id],
             )?;
         }
+        if let Some(platform) = p.platform {
+            tx.execute(
+                "UPDATE games SET platform = ?1, platform_manual = 1 WHERE id = ?2",
+                params![platform.as_str(), id],
+            )?;
+        }
+        if let Some(exe) = &p.launch_exe {
+            tx.execute(
+                "UPDATE games SET launch_target = ?1, launch_args = NULL \
+                 WHERE id = ?2 AND shortcut_path = ''",
+                params![exe, id],
+            )?;
+        }
         set!(p.favorite, "favorite");
         set!(p.hidden, "hidden");
         set!(p.install_dir, "install_dir");
@@ -379,6 +407,99 @@ impl Library {
     pub fn delete_game(&self, id: i64) -> Result<()> {
         self.conn.execute("DELETE FROM games WHERE id = ?1", [id])?;
         Ok(())
+    }
+
+    // ---- the user's game folders ----------------------------------------------
+
+    pub fn game_folders(&self) -> Result<Vec<GameFolder>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, path, platform FROM game_folders ORDER BY id")?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(GameFolder {
+                    id: r.get(0)?,
+                    path: r.get(1)?,
+                    platform: r.get::<_, Option<String>>(2)?.map(|p| Platform::parse(&p)),
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    pub fn add_game_folder(&self, path: &str) -> Result<()> {
+        let path = path.trim();
+        if !Path::new(path).is_dir() {
+            return Err(Error::Other("Der Ordner ist nicht erreichbar".into()));
+        }
+        let folders = self.game_folders()?;
+        if folders.iter().any(|f| path_key(&f.path) == path_key(path)) {
+            return Err(Error::Other("Der Ordner ist schon eingetragen".into()));
+        }
+        self.conn
+            .execute("INSERT INTO game_folders (path) VALUES (?1)", [path])?;
+        Ok(())
+    }
+
+    /// Sets the store for everything in the folder, `None` recognises it.
+    pub fn set_game_folder_platform(&self, id: i64, platform: Option<Platform>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE game_folders SET platform = ?2 WHERE id = ?1",
+            params![id, platform.map(Platform::as_str)],
+        )?;
+        Ok(())
+    }
+
+    /// Stops looking in the folder. Its games stay in the library.
+    pub fn remove_game_folder(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM game_folders WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn folder_choices(&self) -> Result<Choices> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT dir_key, platform, exe FROM folder_choices")?;
+        let rows = stmt
+            .query_map([], |r| {
+                let choice = Choice {
+                    platform: r.get::<_, Option<String>>(1)?.map(|p| Platform::parse(&p)),
+                    exe: r.get(2)?,
+                };
+                Ok((r.get(0)?, choice))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
+    }
+
+    /// Remembers what the user corrected for the game in `dir`.
+    pub fn set_folder_choice(&self, dir: &str, choice: &Choice) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO folder_choices (dir_key, platform, exe) VALUES (?1, ?2, ?3)",
+            params![
+                path_key(dir),
+                choice.platform.map(Platform::as_str),
+                choice.exe
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Takes over the store found for a game from the user's folders, unless
+    /// the user corrected it on the game itself. Returns whether it changed.
+    pub fn adopt_platform(
+        &self,
+        id: i64,
+        platform: Platform,
+        platform_id: Option<&str>,
+    ) -> Result<bool> {
+        let changed = self.conn.execute(
+            "UPDATE games SET platform = ?2, platform_id = ?3 \
+             WHERE id = ?1 AND source = 'folder' AND NOT platform_manual AND platform != ?2",
+            params![id, platform.as_str(), platform_id],
+        )?;
+        Ok(changed > 0)
     }
 
     // ---- bookmarks -------------------------------------------------------------
@@ -836,7 +957,7 @@ mod tests {
             .fill_store_info(
                 desk.id,
                 Platform::Battlenet,
-                "Fen",
+                Some("Fen"),
                 Some("C:/other"),
                 Some("Diablo IV.exe"),
             )

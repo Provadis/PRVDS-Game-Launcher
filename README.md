@@ -47,6 +47,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 |---|---|
 | 🧹 **Desktop aufräumen** | Liest die Verknüpfungen (`.lnk`, `.url`) vom eigenen und vom öffentlichen Desktop, erkennt die Spiele darunter und verschiebt sie in den App-Ordner. Jeder Schritt lässt sich rückgängig machen, auch an die alte Position auf dem Desktop. |
 | 🔌 **Launcher einlesen** | Findet alle installierten Spiele in Steam, Epic, Ubisoft Connect, EA App, Battle.net und Riot, ganz ohne Desktop-Verknüpfung. Beim Start prüft die App, was neu dazugekommen oder deinstalliert ist. Deinstallierte Spiele bleiben mit ihrer Spielzeit erhalten. |
+| 📂 **Eigene Spiele-Ordner** | Zusätzliche Orte in den Einstellungen angeben, zum Beispiel auf einer zweiten Festplatte. Die App findet die Spiele darin, auch ohne Launcher, erkennt den Dienst und lässt ihn korrigieren. |
 | 🗂️ **Game Space** | Cover-Grid oder Liste, Suche, Sortierung (Name, zuletzt gespielt, Spielzeit, hinzugefügt …), Filter nach Plattform, Genre, Tags und Spielzeitraum. „Weiterspielen“ zeigt oben das zuletzt gespielte Spiel. |
 | 🧩 **Boards** | Eigene Startseiten zum Selbst-Anordnen: Felder mit Titel, Spiele per Drag & Drop auf Plätze, Lücken inklusive. Felder können eine Sammlung automatisch zeigen, sich farblich an ihre Cover anpassen und horizontal scrollen. Ein Board lässt sich als Startseite festlegen. |
 | 🌌 **Hintergründe** | Jedes Board kann einen Hintergrund haben: eingebaute, teils animierte Szenen (Aurora, Synthwave, Ozean …) oder ein eigenes Bild oder Video, mit Ausrichtung und Abdunkeln. |
@@ -96,7 +97,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | EA App | ✅ | ✅ | EA App | Steam, falls dort vorhanden, sonst IGDB |
 | Battle.net | ✅ | ✅ | Battle.net | Steam, falls dort vorhanden, sonst IGDB |
 | Riot Games | ✅ | ✅ | Riot Client | IGDB |
-| Sonstige (`.exe`, `.lnk`, `.url`) | ✅ | – | direkt | IGDB, SteamGridDB |
+| Sonstige (`.exe`, `.lnk`, `.url`) | ✅ | über eigene Spiele-Ordner | direkt | IGDB, SteamGridDB |
 
 ## ⌨️ Tastenkürzel
 

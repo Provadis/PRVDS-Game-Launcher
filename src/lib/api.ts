@@ -10,9 +10,12 @@ import type {
   Game,
   GamePatch,
   GameQuery,
+  FolderChoice,
+  FolderGame,
+  GameFolder,
   ImportReport,
   InstalledGame,
-  LauncherCandidate,
+  LauncherScan,
   Platform,
   SavedView,
   Session,
@@ -26,9 +29,17 @@ import type {
 export const api = {
   scanDesktop: () => invoke<Candidate[]>("scan_desktop"),
   importShortcuts: (paths: string[]) => invoke<ImportReport>("import_shortcuts", { paths }),
-  scanLaunchers: (platforms: Platform[] = []) => invoke<LauncherCandidate[]>("scan_launchers", { platforms }),
+  scanLaunchers: () => invoke<LauncherScan>("scan_launchers"),
   importLauncherGames: (games: InstalledGame[]) => invoke<Game[]>("import_launcher_games", { games }),
   syncLaunchers: () => invoke<SyncReport>("sync_launchers"),
+  listGameFolders: () => invoke<GameFolder[]>("list_game_folders"),
+  addGameFolder: (path: string) => invoke<void>("add_game_folder", { path }),
+  removeGameFolder: (id: number) => invoke<void>("remove_game_folder", { id }),
+  /** Null: recognise the store again. Returns the library games that changed. */
+  setGameFolderPlatform: (id: number, platform: Platform | null) =>
+    invoke<Game[]>("set_game_folder_platform", { id, platform }),
+  setFolderChoice: (found: FolderGame, choice: FolderChoice) =>
+    invoke<InstalledGame>("set_folder_choice", { found, choice }),
   listGames: () => invoke<Game[]>("list_games"),
   queryGames: (query: GameQuery) => invoke<number[]>("query_games", { query }),
   getGame: (id: number) => invoke<Game>("get_game", { id }),

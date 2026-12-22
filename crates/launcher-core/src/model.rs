@@ -72,6 +72,8 @@ pub enum GameSource {
     Desktop,
     /// Read from a launcher's install data.
     Connector,
+    /// Found in a folder the user added.
+    Folder,
 }
 
 impl GameSource {
@@ -79,14 +81,15 @@ impl GameSource {
         match self {
             GameSource::Desktop => "desktop",
             GameSource::Connector => "connector",
+            GameSource::Folder => "folder",
         }
     }
 
     pub fn parse(s: &str) -> GameSource {
-        if s == "connector" {
-            GameSource::Connector
-        } else {
-            GameSource::Desktop
+        match s {
+            "connector" => GameSource::Connector,
+            "folder" => GameSource::Folder,
+            _ => GameSource::Desktop,
         }
     }
 }
@@ -163,6 +166,10 @@ pub struct GamePatch {
     pub name: Option<String>,
     pub favorite: Option<bool>,
     pub hidden: Option<bool>,
+    /// A correction by the user, which later scans leave alone.
+    pub platform: Option<Platform>,
+    /// Program to start. Only for games without a shortcut.
+    pub launch_exe: Option<String>,
     pub install_dir: Option<Option<String>>,
     pub process_exe: Option<Option<String>>,
     pub cover_path: Option<Option<String>>,

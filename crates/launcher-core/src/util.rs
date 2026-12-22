@@ -48,11 +48,18 @@ pub fn title_from_file_stem(stem: &str) -> String {
     s
 }
 
+/// Form of a Windows style path for comparing: two spellings of the same
+/// path have the same key.
+pub fn path_key(path: &str) -> String {
+    path.replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
 /// Case-insensitive "path starts with" for Windows style paths stored as strings.
 pub fn path_starts_with(path: &str, prefix: &str) -> bool {
-    let norm = |p: &str| p.replace('/', "\\").trim_end_matches('\\').to_lowercase();
-    let path = norm(path);
-    let prefix = norm(prefix);
+    let path = path_key(path);
+    let prefix = path_key(prefix);
     !prefix.is_empty() && (path == prefix || path.starts_with(&(prefix + "\\")))
 }
 

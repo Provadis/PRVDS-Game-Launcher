@@ -10,15 +10,17 @@ use launcher_core::boards::Board;
 use launcher_core::bookmarks::{
     self, Bookmark, BookmarkInput, BookmarkKind, LAUNCH_DELAY, LaunchSteps, run_launch,
 };
-use launcher_core::connectors::{self, CONNECTOR_PLATFORMS, InstalledGame};
+use launcher_core::connectors::{self, CONNECTOR_PLATFORMS, InstalledGame, Scan};
 use launcher_core::desktop_icons::{self, IconPosition};
+use launcher_core::folders::{self, Choice, FolderGame, FolderScan, GameFolder};
 use launcher_core::importer::EntryState;
+use launcher_core::library::Library;
 use launcher_core::locate::locate;
 use launcher_core::model::{Collection, Game, GamePatch, GameSource, NewGame, Platform, Session};
 use launcher_core::playtime::{Matcher, SystemProcesses};
 use launcher_core::query::{GameQuery, SavedView, ViewDefinition};
 use launcher_core::scanner::{self, Candidate};
-use launcher_core::util::now;
+use launcher_core::util::{now, path_key};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -177,7 +179,7 @@ pub async fn tidy_desktop(app: AppHandle) -> CmdResult<Vec<Game>> {
             .games()
             .map_err(err)?
             .into_iter()
-            .filter(|g| g.source == GameSource::Connector && g.journal_id.is_none())
+            .filter(|g| g.source != GameSource::Desktop && g.journal_id.is_none())
             .collect();
         if games.is_empty() {
             return Ok(Vec::new());
@@ -223,35 +225,72 @@ pub struct LauncherCandidate {
     game: InstalledGame,
     /// The library game it matches, if any.
     existing_id: Option<i64>,
+    /// For games from the user's folders: what can be corrected.
+    folder: Option<FolderGame>,
 }
 
-/// All games installed in the given launchers (all when empty).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LauncherScan {
+    games: Vec<LauncherCandidate>,
+    /// The user's folders that can't be reached right now.
+    offline: Vec<String>,
+}
+
+/// Everything installed: what the launchers report and what lies in the
+/// user's folders. Takes a while, so never call it with the library locked.
+fn scan_installed(state: &AppState) -> CmdResult<(Scan, Vec<FolderScan>)> {
+    let (folders, choices) = {
+        let lib = state.lib.lock().unwrap();
+        (
+            lib.game_folders().map_err(err)?,
+            lib.folder_choices().map_err(err)?,
+        )
+    };
+    let mut scan = connectors::scan(&CONNECTOR_PLATFORMS);
+    let folders = folders::scan_folders(&folders, &choices);
+    folders::merge(&mut scan, &folders);
+    Ok((scan, folders))
+}
+
+/// All installed games, for the import screen.
 #[tauri::command]
-pub async fn scan_launchers(
-    app: AppHandle,
-    platforms: Vec<Platform>,
-) -> CmdResult<Vec<LauncherCandidate>> {
+pub async fn scan_launchers(app: AppHandle) -> CmdResult<LauncherScan> {
     blocking(move || {
-        let platforms = if platforms.is_empty() {
-            CONNECTOR_PLATFORMS.to_vec()
-        } else {
-            platforms
-        };
-        let found = connectors::scan(&platforms).games;
-        let games = app
-            .state::<AppState>()
-            .lib
-            .lock()
-            .unwrap()
-            .games()
-            .map_err(err)?;
-        Ok(found
+        let state = app.state::<AppState>();
+        let (scan, folders) = scan_installed(&state)?;
+        let mut by_dir: HashMap<String, FolderGame> = folders
             .into_iter()
-            .map(|g| LauncherCandidate {
-                existing_id: connectors::match_existing(&g, &games).map(|x| x.id),
-                game: g,
+            .flat_map(|f| f.games)
+            .map(|g| (path_key(g.dir()), g))
+            .collect();
+        let library = state.lib.lock().unwrap().games().map_err(err)?;
+        let games = scan
+            .games
+            .into_iter()
+            .map(|game| {
+                let existing_id = connectors::match_existing(&game, &library).map(|x| x.id);
+                let mut folder = game
+                    .install_dir
+                    .as_deref()
+                    .filter(|_| game.from_folder)
+                    .and_then(|d| by_dir.remove(&path_key(d)));
+                if existing_id.is_none()
+                    && let Some(f) = &mut folder
+                {
+                    f.list_exes();
+                }
+                LauncherCandidate {
+                    game,
+                    existing_id,
+                    folder,
+                }
             })
-            .collect())
+            .collect();
+        Ok(LauncherScan {
+            games,
+            offline: scan.offline,
+        })
     })
     .await
 }
@@ -274,7 +313,7 @@ pub fn import_launcher_games(
                 .fill_store_info(
                     known.id,
                     g.platform,
-                    &g.platform_id,
+                    g.store_id(),
                     g.install_dir.as_deref(),
                     g.process_exe.as_deref(),
                 )
@@ -285,12 +324,16 @@ pub fn import_launcher_games(
                     .add_game(&NewGame {
                         name: g.name.clone(),
                         platform: Some(g.platform),
-                        platform_id: Some(g.platform_id.clone()),
+                        platform_id: g.store_id().map(str::to_string),
                         launch_target: Some(target),
                         launch_args: args,
                         install_dir: g.install_dir.clone(),
                         process_exe: g.process_exe.clone(),
-                        source: GameSource::Connector,
+                        source: if g.from_folder {
+                            GameSource::Folder
+                        } else {
+                            GameSource::Connector
+                        },
                         ..Default::default()
                     })
                     .map_err(err)?;
@@ -310,18 +353,18 @@ pub fn import_launcher_games(
 pub struct SyncReport {
     /// Games newly found in the launchers that are not in the library yet.
     new_games: usize,
-    /// Connector games no launcher has any more.
+    /// Games no launcher or folder has any more.
     uninstalled: Vec<Game>,
     /// Games that were marked uninstalled and are back.
     reinstalled: Vec<Game>,
 }
 
-/// Start-up check: which connector games are (still) installed?
+/// Start-up check: which games from launchers and folders are (still) installed?
 #[tauri::command]
 pub async fn sync_launchers(app: AppHandle) -> CmdResult<SyncReport> {
     blocking(move || {
-        let scan = connectors::scan(&CONNECTOR_PLATFORMS);
         let state = app.state::<AppState>();
+        let (scan, _) = scan_installed(&state)?;
         let lib = state.lib.lock().unwrap();
         let games = lib.games().map_err(err)?;
         let mut report = SyncReport {
@@ -347,6 +390,126 @@ pub async fn sync_launchers(app: AppHandle) -> CmdResult<SyncReport> {
         Ok(report)
     })
     .await
+}
+
+// ---- the user's game folders --------------------------------------------------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformCount {
+    platform: Platform,
+    games: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderStatus {
+    #[serde(flatten)]
+    folder: GameFolder,
+    /// False if it can't be reached, e.g. on an unplugged drive.
+    available: bool,
+    /// What was recognised in it, without corrections; most games first.
+    detected: Vec<PlatformCount>,
+}
+
+impl From<FolderScan> for FolderStatus {
+    fn from(scan: FolderScan) -> Self {
+        let mut detected: Vec<PlatformCount> = Platform::ALL
+            .into_iter()
+            .map(|platform| PlatformCount {
+                platform,
+                games: scan
+                    .games
+                    .iter()
+                    .filter(|g| g.detected.platform == platform)
+                    .count(),
+            })
+            .filter(|c| c.games > 0)
+            .collect();
+        detected.sort_by_key(|c| std::cmp::Reverse(c.games));
+        Self {
+            folder: scan.folder,
+            available: scan.available,
+            detected,
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn list_game_folders(app: AppHandle) -> CmdResult<Vec<FolderStatus>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let folders = state.lib.lock().unwrap().game_folders().map_err(err)?;
+        let scans = folders::scan_folders(&folders, &Default::default());
+        Ok(scans.into_iter().map(Into::into).collect())
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn add_game_folder(state: State<AppState>, path: String) -> CmdResult<()> {
+    let lib = state.lib.lock().unwrap();
+    lib.add_game_folder(&path).map_err(err)
+}
+
+#[tauri::command]
+pub fn remove_game_folder(state: State<AppState>, id: i64) -> CmdResult<()> {
+    let lib = state.lib.lock().unwrap();
+    lib.remove_game_folder(id).map_err(err)
+}
+
+/// Corrects the store of a folder (`None`: recognise it again). Returns the
+/// library games that changed with it.
+#[tauri::command]
+pub async fn set_game_folder_platform(
+    app: AppHandle,
+    id: i64,
+    platform: Option<Platform>,
+) -> CmdResult<Vec<Game>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let (folder, choices) = {
+            let lib = state.lib.lock().unwrap();
+            lib.set_game_folder_platform(id, platform).map_err(err)?;
+            let folders = lib.game_folders().map_err(err)?;
+            let folder = folders.into_iter().find(|f| f.id == id);
+            (
+                folder.ok_or("Der Ordner ist nicht mehr eingetragen")?,
+                lib.folder_choices().map_err(err)?,
+            )
+        };
+        let scan = folders::scan_folder(&folder, &choices);
+        adopt_platforms(&state.lib.lock().unwrap(), &scan)
+    })
+    .await
+}
+
+fn adopt_platforms(lib: &Library, scan: &FolderScan) -> CmdResult<Vec<Game>> {
+    let games = lib.games().map_err(err)?;
+    let mut changed = Vec::new();
+    for found in scan.games.iter().map(FolderGame::resolve) {
+        if let Some(g) = connectors::match_existing(&found, &games)
+            && lib
+                .adopt_platform(g.id, found.platform, found.store_id())
+                .map_err(err)?
+        {
+            changed.push(lib.game(g.id).map_err(err)?);
+        }
+    }
+    Ok(changed)
+}
+
+/// Remembers a correction for a found game and returns the game with it.
+#[tauri::command]
+pub fn set_folder_choice(
+    state: State<AppState>,
+    mut found: FolderGame,
+    choice: Choice,
+) -> CmdResult<InstalledGame> {
+    let lib = state.lib.lock().unwrap();
+    lib.set_folder_choice(found.dir(), &choice).map_err(err)?;
+    found.choice = choice;
+    Ok(found.resolve())
 }
 
 /// Fetches covers, hero images and metadata for freshly imported games.
@@ -750,8 +913,8 @@ fn restore_game(state: &AppState, id: i64) -> CmdResult<(PathBuf, Option<(String
         .ok()
         .and_then(|e| e.desktop_position);
     let restored = state.importer.restore(&journal_id).map_err(err)?;
-    if game.source == GameSource::Connector {
-        // The game comes from a launcher and stays; only its shortcut goes back.
+    if game.source != GameSource::Desktop {
+        // The game comes from a launcher or folder and stays; only its shortcut goes back.
         lib.set_desktop_shortcut(id, None, None).map_err(err)?;
     } else {
         lib.delete_game(id).map_err(err)?;

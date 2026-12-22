@@ -81,8 +81,8 @@ export async function syncOnStart() {
     if (r.newGames > before) {
       app.toast(
         r.newGames === 1
-          ? t("1 neues Spiel in deinen Launchern gefunden")
-          : t("{n} neue Spiele in deinen Launchern gefunden", { n: r.newGames }),
+          ? t("1 neues Spiel gefunden")
+          : t("{n} neue Spiele gefunden", { n: r.newGames }),
         "info",
         { label: t("Ansehen"), run: () => (app.screen = { kind: "import", from: "launchers" }) },
       );

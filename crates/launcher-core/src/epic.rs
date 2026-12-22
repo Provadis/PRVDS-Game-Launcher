@@ -128,7 +128,42 @@ fn game(id: [&str; 3], name: String, dir: &str, exe: &str) -> InstalledGame {
         install_dir: Some(dir.to_string()),
         launch: Launch::Url { url },
         process_exe: (!exe.is_empty()).then(|| file_name_of(exe).to_string()),
+        from_folder: false,
     }
+}
+
+/// `.egstore\<installation>.mancpn`, which the launcher puts into the
+/// folder of an install.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Component {
+    app_name: String,
+    catalog_item_id: String,
+    catalog_namespace: String,
+}
+
+/// The game installed in `dir`, going by its `.egstore` folder. The files in
+/// there have no name, so that is the folder's.
+pub fn game_in(dir: &Path, egstore: &Path) -> Option<InstalledGame> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(egstore)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "mancpn"))
+        .collect();
+    // Add-ons live in the same folder; the game was there first.
+    files.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
+    let c = files.iter().find_map(|p| {
+        let c: Component = serde_json::from_slice(&std::fs::read(p).ok()?).ok()?;
+        (!c.app_name.is_empty() && !c.catalog_namespace.is_empty()).then_some(c)
+    })?;
+    let dir = dir.to_string_lossy();
+    Some(game(
+        [&c.catalog_namespace, &c.catalog_item_id, &c.app_name],
+        file_name_of(&dir).to_string(),
+        &dir,
+        "",
+    ))
 }
 
 // ---- Classic launcher ---------------------------------------------------------
