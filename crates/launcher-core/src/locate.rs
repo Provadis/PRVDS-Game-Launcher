@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::connectors::InstalledGame;
+use crate::epic::{self, EpicPaths};
 use crate::model::Platform;
 use crate::scanner::launcher_exe_platform;
 use crate::util::{file_name_of, normalize_name, parent_of};
@@ -41,7 +43,9 @@ pub fn locate(
             .iter()
             .find_map(|root| steam_install_dir(root, id))
             .map(dir_only),
-        (Platform::Epic, Some(id)) => epic_manifest_dir().and_then(|d| epic_lookup(&d, id, name)),
+        (Platform::Epic, Some(id)) => {
+            epic_lookup(&epic::installs(&EpicPaths::system()).games, id, name)
+        }
         (Platform::Ubisoft, Some(id)) => ubisoft_install_dir(id).map(dir_only),
         (Platform::Riot, Some(id)) => riot_info(launch_target, id),
         _ => None,
@@ -157,64 +161,19 @@ pub fn steam_install_dir(steam_root: &Path, appid: &str) -> Option<PathBuf> {
 
 // ---- Epic -------------------------------------------------------------------
 
-pub(crate) fn epic_manifest_dir() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        let base = std::env::var_os("ProgramData")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-        return Some(base.join(r"Epic\EpicGamesLauncher\Data\Manifests"));
-    }
-    #[allow(unreachable_code)]
-    None
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct EpicManifest {
-    #[serde(default)]
-    app_name: String,
-    #[serde(default)]
-    display_name: String,
-    #[serde(default)]
-    install_location: String,
-    #[serde(default)]
-    launch_executable: String,
-}
-
-/// Looks up an Epic game in the launcher's `.item` manifests. `id` is the
-/// `namespace:catalogItem:appName` part of the launch URL.
-pub fn epic_lookup(manifest_dir: &Path, id: &str, name: &str) -> Option<InstallInfo> {
-    let app_name = id.rsplit(':').next().unwrap_or(id);
+/// Looks up an installed Epic game. `id` is the `namespace:catalogItem:appName`
+/// part of the launch URL.
+pub fn epic_lookup(installed: &[InstalledGame], id: &str, name: &str) -> Option<InstallInfo> {
+    let app_name = |id: &str| id.rsplit(':').next().unwrap_or(id).to_lowercase();
     let wanted = normalize_name(name);
-    let mut by_name = None;
-    for entry in std::fs::read_dir(manifest_dir).ok()?.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("item") {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(&path) else {
-            continue;
-        };
-        let Ok(m) = serde_json::from_slice::<EpicManifest>(&bytes) else {
-            continue;
-        };
-        if m.install_location.is_empty() {
-            continue;
-        }
-        let info = InstallInfo {
-            install_dir: Some(m.install_location.clone()),
-            process_exe: (!m.launch_executable.is_empty())
-                .then(|| file_name_of(&m.launch_executable).to_string()),
-        };
-        if m.app_name.eq_ignore_ascii_case(app_name) {
-            return Some(info);
-        }
-        if normalize_name(&m.display_name) == wanted {
-            by_name = Some(info);
-        }
-    }
-    by_name
+    installed
+        .iter()
+        .find(|g| app_name(&g.platform_id) == app_name(id))
+        .or_else(|| installed.iter().find(|g| normalize_name(&g.name) == wanted))
+        .map(|g| InstallInfo {
+            install_dir: g.install_dir.clone(),
+            process_exe: g.process_exe.clone(),
+        })
 }
 
 // ---- Registry (Windows only) ----------------------------------------------
@@ -293,6 +252,7 @@ fn uninstall_lookup(_name: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::connectors::Launch;
 
     #[test]
     fn riot_processes() {
@@ -364,19 +324,22 @@ mod tests {
 
     #[test]
     fn finds_epic_game() {
-        let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(
-            tmp.path().join("ABC.item"),
-            r#"{"AppName":"Fortnite","DisplayName":"Fortnite","InstallLocation":"C:\\Program Files\\Epic Games\\Fortnite","LaunchExecutable":"FortniteGame/Binaries/Win64/FortniteLauncher.exe"}"#,
-        )
-        .unwrap();
-        let info = epic_lookup(tmp.path(), "Fortnite:4fe75bbc:Fortnite", "Fortnite").unwrap();
+        let installed = [InstalledGame {
+            platform: Platform::Epic,
+            platform_id: "fn:4fe75bbc:Fortnite".into(),
+            name: "Fortnite".into(),
+            install_dir: Some(r"C:\Program Files\Epic Games\Fortnite".into()),
+            launch: Launch::Url { url: String::new() },
+            process_exe: Some("FortniteLauncher.exe".into()),
+        }];
+        let info = epic_lookup(&installed, "Fortnite:4fe75bbc:Fortnite", "").unwrap();
         assert_eq!(
             info.install_dir.as_deref(),
             Some(r"C:\Program Files\Epic Games\Fortnite")
         );
         assert_eq!(info.process_exe.as_deref(), Some("FortniteLauncher.exe"));
-        assert!(epic_lookup(tmp.path(), "x:y:Other", "Other").is_none());
+        assert_eq!(epic_lookup(&installed, "x:y:z", "fortnite"), Some(info));
+        assert!(epic_lookup(&installed, "x:y:Other", "Other").is_none());
     }
 
     #[test]

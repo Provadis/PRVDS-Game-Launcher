@@ -234,7 +234,7 @@ pub async fn scan_launchers(
         } else {
             platforms
         };
-        let found = connectors::scan(&platforms);
+        let found = connectors::scan(&platforms).games;
         let games = app
             .state::<AppState>()
             .lib
@@ -317,7 +317,7 @@ pub struct SyncReport {
 #[tauri::command]
 pub async fn sync_launchers(app: AppHandle) -> CmdResult<SyncReport> {
     blocking(move || {
-        let found = connectors::scan(&CONNECTOR_PLATFORMS);
+        let scan = connectors::scan(&CONNECTOR_PLATFORMS);
         let state = app.state::<AppState>();
         let lib = state.lib.lock().unwrap();
         let games = lib.games().map_err(err)?;
@@ -326,11 +326,9 @@ pub async fn sync_launchers(app: AppHandle) -> CmdResult<SyncReport> {
             uninstalled: Vec::new(),
             reinstalled: Vec::new(),
         };
-        let mut seen = std::collections::HashSet::new();
-        for f in &found {
+        for f in &scan.games {
             match connectors::match_existing(f, &games) {
                 Some(g) => {
-                    seen.insert(g.id);
                     if !g.installed {
                         lib.set_installed(g.id, true).map_err(err)?;
                         report.reinstalled.push(lib.game(g.id).map_err(err)?);
@@ -339,10 +337,7 @@ pub async fn sync_launchers(app: AppHandle) -> CmdResult<SyncReport> {
                 None => report.new_games += 1,
             }
         }
-        for g in games
-            .iter()
-            .filter(|g| g.source == GameSource::Connector && g.installed && !seen.contains(&g.id))
-        {
+        for g in connectors::uninstalled(&scan, &games) {
             lib.set_installed(g.id, false).map_err(err)?;
             report.uninstalled.push(lib.game(g.id).map_err(err)?);
         }

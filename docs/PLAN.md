@@ -85,7 +85,7 @@ API-Keys trägt der Nutzer in den Einstellungen ein; sie werden im Windows Crede
 
 ### Import aus Launchern (nach dem v1-Kern)
 - Steam: `libraryfolders.vdf` und `appmanifest_*.acf`
-- Epic: Manifeste in `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests`
+- Epic: Manifeste in `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests`, beim neuen Launcher `%LOCALAPPDATA%\com.epicgames.eglv2\installations.jsonl`
 - Ubisoft, EA, Battle.net: Registry bzw. Konfigurationsdateien der Launcher
 
 ## UI-Konzept

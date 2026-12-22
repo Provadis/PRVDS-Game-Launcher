@@ -9,7 +9,7 @@
 //! 5. SteamGridDB (API key): community art for everything else.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Mutex, RwLock};
 use std::time::Duration;
 use std::time::SystemTime;
@@ -17,6 +17,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::epic::EpicPaths;
 use crate::error::{Error, IoContext, Result};
 use crate::model::{Game, Platform};
 use crate::util::{normalize_name, now};
@@ -57,8 +58,8 @@ pub struct ArtClient {
     http: reqwest::blocking::Client,
     keys: RwLock<ArtworkKeys>,
     igdb_token: Mutex<Option<(String, i64)>>,
-    /// Epic catalog images by catalog item id, with the cache file's mtime.
-    epic_catalog: Mutex<Option<(SystemTime, EpicCatalog)>>,
+    /// Epic catalog images by catalog item id, with the cache files' mtimes.
+    epic_catalog: Mutex<Option<(Vec<Option<SystemTime>>, EpicCatalog)>>,
 }
 
 /// Key images per catalog item id, and per namespace as a fallback.
@@ -66,6 +67,19 @@ pub struct ArtClient {
 pub struct EpicCatalog {
     by_id: HashMap<String, Vec<(String, String)>>,
     by_namespace: HashMap<String, Vec<(String, String)>>,
+}
+
+impl EpicCatalog {
+    /// Adds what only `other` has.
+    fn or(mut self, other: Self) -> Self {
+        for (k, v) in other.by_id {
+            self.by_id.entry(k).or_insert(v);
+        }
+        for (k, v) in other.by_namespace {
+            self.by_namespace.entry(k).or_insert(v);
+        }
+        self
+    }
 }
 
 const SGDB: &str = "https://www.steamgriddb.com/api/v2";
@@ -186,18 +200,24 @@ impl ArtClient {
             .collect()
     }
 
-    /// The Epic launcher's catalog cache, re-read when the file changes.
+    /// The Epic launchers' catalog caches, re-read when a file changes.
     fn epic_catalog(&self) -> Option<EpicCatalog> {
-        let path = epic_catalog_path()?;
-        let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
+        let paths = EpicPaths::system().catalogs();
+        let mtimes: Vec<_> = paths
+            .iter()
+            .map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+            .collect();
         let mut guard = self.epic_catalog.lock().unwrap();
         if let Some((t, c)) = guard.as_ref()
-            && *t == mtime
+            && *t == mtimes
         {
             return Some(c.clone());
         }
-        let catalog = parse_epic_catalog(&std::fs::read(&path).ok()?)?;
-        *guard = Some((mtime, catalog.clone()));
+        let catalog = paths
+            .iter()
+            .filter_map(|p| parse_epic_catalog(&std::fs::read(p).ok()?))
+            .reduce(EpicCatalog::or)?;
+        *guard = Some((mtimes, catalog.clone()));
         Some(catalog)
     }
 
@@ -470,13 +490,9 @@ pub fn fit_image(bytes: &[u8], dest: &Path, kind: ArtKind) -> Option<Vec<u8>> {
     Some(out.into_inner())
 }
 
-fn epic_catalog_path() -> Option<PathBuf> {
-    let base = std::env::var_os("ProgramData").map(PathBuf::from)?;
-    Some(base.join(r"Epic\EpicGamesLauncher\Data\Catalog\catcache.bin"))
-}
-
 /// Reads `catcache.bin`: base64 of a JSON array of catalog items, each with
-/// `id`, `namespace` and `keyImages: [{type, url}]`.
+/// `id`, `namespace` and `keyImages: [{type, url}]`. The rewritten launcher's
+/// `catalog-cache.json` has the same items as `{items: {<id>: {item}}}`.
 pub fn parse_epic_catalog(bytes: &[u8]) -> Option<EpicCatalog> {
     use base64::Engine;
     let text: Vec<u8> = bytes
@@ -488,7 +504,17 @@ pub fn parse_epic_catalog(bytes: &[u8]) -> Option<EpicCatalog> {
         .decode(&text)
         .ok()
         .unwrap_or_else(|| bytes.to_vec());
-    let items: Vec<Value> = serde_json::from_slice(&json).ok()?;
+    let items: Vec<Value> = match serde_json::from_slice(&json).ok()? {
+        Value::Array(items) => items,
+        Value::Object(mut root) => match root.remove("items")? {
+            Value::Object(items) => items
+                .into_iter()
+                .map(|(_, mut entry)| entry["item"].take())
+                .collect(),
+            _ => return None,
+        },
+        _ => return None,
+    };
     let mut catalog = EpicCatalog::default();
     for item in items {
         let images: Vec<(String, String)> = item["keyImages"]
@@ -852,6 +878,19 @@ mod tests {
         // Unknown item id: falls back to the namespace.
         assert_eq!(epic_images(&c, "fn:other:X", ArtKind::Cover).len(), 1);
         assert!(epic_images(&c, "zz:none:Y", ArtKind::Cover).is_empty());
+
+        // The rewritten launcher's cache, with the classic one filling gaps.
+        let v2 = serde_json::json!({"schemaVersion": 1, "items": {"abc": {"cachedAt": 1, "item": {
+            "id": "abc",
+            "namespace": "ns",
+            "keyImages": [{ "type": "DieselGameBoxTall", "url": "https://cdn1.epicgames.com/new" }]
+        }}}});
+        let v2 = parse_epic_catalog(v2.to_string().as_bytes()).unwrap().or(c);
+        assert_eq!(
+            epic_images(&v2, "ns:abc:Abc", ArtKind::Cover),
+            vec!["https://cdn1.epicgames.com/new"]
+        );
+        assert_eq!(epic_images(&v2, id, ArtKind::Cover).len(), 1);
     }
 
     #[test]

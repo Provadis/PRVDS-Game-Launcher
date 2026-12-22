@@ -10,8 +10,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::locate::{epic_manifest_dir, riot_product_info, steam_roots, vdf_values};
-use crate::model::{Game, Platform};
+use crate::epic::{self, EpicPaths};
+use crate::locate::{riot_product_info, steam_roots, vdf_values};
+use crate::model::{Game, GameSource, Platform};
 use crate::util::{file_name_of, normalize_name};
 
 /// How a connector game is started.
@@ -61,17 +62,30 @@ pub const CONNECTOR_PLATFORMS: [Platform; 6] = [
     Platform::Riot,
 ];
 
-/// All installed games of the given launchers, sorted by name.
-pub fn scan(platforms: &[Platform]) -> Vec<InstalledGame> {
+/// What the launchers have installed.
+#[derive(Debug, Clone, Default)]
+pub struct Scan {
+    /// Sorted by name.
+    pub games: Vec<InstalledGame>,
+    /// Launchers whose data is missing or damaged. That a game of theirs is
+    /// not in `games` says nothing about whether it is installed.
+    pub unreadable: Vec<Platform>,
+}
+
+/// All installed games of the given launchers.
+pub fn scan(platforms: &[Platform]) -> Scan {
     let want = |p: Platform| platforms.contains(&p);
     let mut out = Vec::new();
+    let mut unreadable = Vec::new();
     if want(Platform::Steam) {
         out.extend(steam_games(&steam_roots()));
     }
-    if want(Platform::Epic)
-        && let Some(dir) = epic_manifest_dir()
-    {
-        out.extend(epic_games(&dir));
+    if want(Platform::Epic) {
+        let epic = epic::installs(&EpicPaths::system());
+        out.extend(epic.games);
+        if !epic.complete {
+            unreadable.push(Platform::Epic);
+        }
     }
     if want(Platform::Riot) {
         out.extend(riot_games(&program_data().join("Riot Games")));
@@ -95,7 +109,10 @@ pub fn scan(platforms: &[Platform]) -> Vec<InstalledGame> {
     out.retain(|g| seen.insert((g.platform, g.platform_id.to_lowercase())));
     let mut out = drop_store_duplicates(out);
     out.sort_by_key(|g| g.name.to_lowercase());
-    out
+    Scan {
+        games: out,
+        unreadable,
+    }
 }
 
 /// Games bought on Steam or Epic that need a publisher launcher (EA App,
@@ -225,74 +242,6 @@ pub fn parse_appmanifest(text: &str, steamapps: &Path) -> Option<InstalledGame> 
                 .into_owned(),
         ),
         process_exe: None,
-    })
-}
-
-// ---- Epic ---------------------------------------------------------------------
-
-#[derive(Deserialize)]
-#[serde(rename_all = "PascalCase")]
-struct EpicItem {
-    #[serde(default)]
-    app_name: String,
-    #[serde(default)]
-    display_name: String,
-    #[serde(default)]
-    install_location: String,
-    #[serde(default)]
-    launch_executable: String,
-    #[serde(default)]
-    catalog_namespace: String,
-    #[serde(default)]
-    catalog_item_id: String,
-    #[serde(default)]
-    main_game_app_name: String,
-    #[serde(default)]
-    app_categories: Vec<String>,
-    #[serde(default, rename = "bIsIncompleteInstall")]
-    incomplete: bool,
-}
-
-pub fn epic_games(manifest_dir: &Path) -> Vec<InstalledGame> {
-    let Ok(dir) = std::fs::read_dir(manifest_dir) else {
-        return Vec::new();
-    };
-    dir.flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "item"))
-        .filter_map(|e| std::fs::read(e.path()).ok())
-        .filter_map(|bytes| parse_epic_item(&bytes))
-        .collect()
-}
-
-/// One `.item` manifest. Skips DLCs, engines/tools and broken installs.
-pub fn parse_epic_item(bytes: &[u8]) -> Option<InstalledGame> {
-    let m: EpicItem = serde_json::from_slice(bytes).ok()?;
-    let is_game = m.app_categories.is_empty() || m.app_categories.iter().any(|c| c == "games");
-    let is_dlc = !m.main_game_app_name.is_empty() && m.main_game_app_name != m.app_name;
-    if m.incomplete || !is_game || is_dlc || m.app_name.is_empty() || m.install_location.is_empty()
-    {
-        return None;
-    }
-    let id = format!(
-        "{}:{}:{}",
-        m.catalog_namespace, m.catalog_item_id, m.app_name
-    );
-    let url = format!(
-        "com.epicgames.launcher://apps/{}?action=launch&silent=true",
-        id.replace(':', "%3A")
-    );
-    Some(InstalledGame {
-        platform: Platform::Epic,
-        platform_id: id,
-        name: if m.display_name.is_empty() {
-            m.app_name.clone()
-        } else {
-            m.display_name
-        },
-        install_dir: Some(m.install_location),
-        launch: Launch::Url { url },
-        process_exe: (!m.launch_executable.is_empty())
-            .then(|| file_name_of(&m.launch_executable).to_string()),
     })
 }
 
@@ -527,6 +476,22 @@ pub fn match_existing<'a>(found: &InstalledGame, games: &'a [Game]) -> Option<&'
                     && normalize_name(&g.name) == wanted
             })
         })
+}
+
+/// Launcher games in the library that are no longer installed. Games of a
+/// launcher that could not be read are left alone.
+pub fn uninstalled<'a>(scan: &Scan, games: &'a [Game]) -> Vec<&'a Game> {
+    let seen: HashSet<i64> = scan
+        .games
+        .iter()
+        .filter_map(|f| match_existing(f, games))
+        .map(|g| g.id)
+        .collect();
+    games
+        .iter()
+        .filter(|g| g.source == GameSource::Connector && g.installed)
+        .filter(|g| !seen.contains(&g.id) && !scan.unreadable.contains(&g.platform))
+        .collect()
 }
 
 // ---- Windows registry -------------------------------------------------------
@@ -813,42 +778,6 @@ mod tests {
     }
 
     #[test]
-    fn epic_items() {
-        let item = serde_json::json!({
-            "AppName": "Fortnite",
-            "DisplayName": "Fortnite",
-            "InstallLocation": "C:\\Program Files\\Epic Games\\Fortnite",
-            "LaunchExecutable": "FortniteGame/Binaries/Win64/FortniteLauncher.exe",
-            "CatalogNamespace": "fn",
-            "CatalogItemId": "4fe75bbc5a674f4f9b356b5c90567da5",
-            "AppCategories": ["public", "games", "applications"],
-            "bIsIncompleteInstall": false
-        });
-        let g = parse_epic_item(item.to_string().as_bytes()).unwrap();
-        assert_eq!(
-            g.platform_id,
-            "fn:4fe75bbc5a674f4f9b356b5c90567da5:Fortnite"
-        );
-        assert_eq!(
-            g.launch,
-            Launch::Url {
-                url: "com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true".into()
-            }
-        );
-        assert_eq!(g.process_exe.as_deref(), Some("FortniteLauncher.exe"));
-
-        let mut engine = item.clone();
-        engine["AppCategories"] = serde_json::json!(["engines"]);
-        assert!(parse_epic_item(engine.to_string().as_bytes()).is_none());
-        let mut dlc = item.clone();
-        dlc["MainGameAppName"] = serde_json::json!("SomethingElse");
-        assert!(parse_epic_item(dlc.to_string().as_bytes()).is_none());
-        let mut broken = item;
-        broken["bIsIncompleteInstall"] = serde_json::json!(true);
-        assert!(parse_epic_item(broken.to_string().as_bytes()).is_none());
-    }
-
-    #[test]
     fn ea_installerdata() {
         let xml = r#"<game><contentIDs><contentID>196216</contentID></contentIDs>
             <runtime><launcher><filePath>[HKEY_LOCAL_MACHINE\SOFTWARE\EA Games\Battlefield 6\Install Dir]bf6.exe</filePath></launcher></runtime></game>"#;
@@ -965,5 +894,29 @@ mod tests {
         assert_eq!(match_existing(&found, &by_name).map(|g| g.id), Some(2));
         let other = vec![game(3, "Baldur's Gate 3", Platform::Epic, Some("x"))];
         assert!(match_existing(&found, &other).is_none());
+    }
+
+    #[test]
+    fn unreadable_launchers_do_not_uninstall_games() {
+        let connector = |id, name: &str, platform| Game {
+            source: GameSource::Connector,
+            ..game(id, name, platform, Some(name))
+        };
+        let games = vec![
+            connector(1, "1086940", Platform::Steam),
+            connector(2, "2", Platform::Steam),
+            connector(3, "3", Platform::Epic),
+            // Imported from the desktop: not the launchers' business.
+            game(4, "4", Platform::Steam, Some("4")),
+        ];
+        let mut scan = Scan {
+            games: vec![parse_appmanifest(ACF, Path::new("x")).unwrap()],
+            unreadable: vec![Platform::Epic],
+        };
+        let ids =
+            |scan: &Scan| -> Vec<i64> { uninstalled(scan, &games).iter().map(|g| g.id).collect() };
+        assert_eq!(ids(&scan), [2]);
+        scan.unreadable.clear();
+        assert_eq!(ids(&scan), [2, 3]);
     }
 }
