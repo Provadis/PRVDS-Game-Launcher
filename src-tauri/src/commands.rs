@@ -2,7 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -94,7 +93,9 @@ pub fn import_shortcuts(
     // Remember where the icons sat, so "back to desktop" can put them there again.
     let positions = desktop_icons::read_positions();
     for path in paths {
-        let pos = desktop_position(&positions, Path::new(&path));
+        let pos = positions
+            .get(&desktop_icons::key(Path::new(&path)))
+            .copied();
         match import_one(&state, Path::new(&path), pos) {
             Ok((game, kept)) => {
                 if kept {
@@ -112,20 +113,6 @@ pub fn import_shortcuts(
         failed,
         kept_on_desktop,
     }
-}
-
-/// The icon position of `path`, if the file lies directly on the desktop.
-fn desktop_position(
-    positions: &HashMap<String, IconPosition>,
-    path: &Path,
-) -> Option<IconPosition> {
-    let on_desktop = path
-        .parent()
-        .is_some_and(|dir| scanner::desktop_dirs().iter().any(|d| d == dir));
-    let name = path.file_name()?.to_string_lossy();
-    on_desktop
-        .then(|| positions.get(&desktop_icons::key(&name)).copied())
-        .flatten()
 }
 
 /// Imports one shortcut. The flag says whether the original had to stay.
@@ -199,7 +186,7 @@ pub async fn tidy_desktop(app: AppHandle) -> CmdResult<Vec<Game>> {
             let path = Path::new(&c.path);
             let Ok(entry) = state
                 .importer
-                .move_in_at(path, desktop_position(&positions, path))
+                .move_in_at(path, positions.get(&desktop_icons::key(path)).copied())
             else {
                 continue;
             };
@@ -813,8 +800,8 @@ pub fn sessions(state: State<AppState>, id: i64) -> CmdResult<Vec<Session>> {
 /// Puts the shortcut back on the desktop and removes the game from the library.
 #[tauri::command]
 pub fn undo_import(state: State<AppState>, id: i64) -> CmdResult<String> {
-    let (restored, pos) = restore_game(&state, id)?;
-    place_icons(pos.into_iter().collect());
+    let (restored, placement) = restore_game(&state, id)?;
+    place_icons(placement.into_iter().collect());
     Ok(restored.to_string_lossy().into_owned())
 }
 
@@ -828,8 +815,8 @@ pub fn remove_game(state: State<AppState>, id: i64) -> CmdResult<()> {
     }
     // A launcher game whose shortcut we tidied away: put the shortcut back first.
     if game.journal_id.is_some() {
-        let (_, pos) = restore_game(&state, id)?;
-        place_icons(pos.into_iter().collect());
+        let (_, placement) = restore_game(&state, id)?;
+        place_icons(placement.into_iter().collect());
     }
     let lib = state.lib.lock().unwrap();
     let files = lib.delete_game(id).map_err(err)?;
@@ -838,19 +825,15 @@ pub fn remove_game(state: State<AppState>, id: i64) -> CmdResult<()> {
 }
 
 /// Puts a game's shortcut back and removes the game (launcher games stay). Returns the restored
-/// path and, if known, the icon's old desktop position for that file.
-fn restore_game(state: &AppState, id: i64) -> CmdResult<(PathBuf, Option<(String, IconPosition)>)> {
+/// path and, if known, where its icon sat on the desktop.
+fn restore_game(state: &AppState, id: i64) -> CmdResult<(PathBuf, Option<Placement>)> {
     let lib = state.lib.lock().unwrap();
     let game = lib.game(id).map_err(err)?;
     let journal_id = game
         .journal_id
         .clone()
         .ok_or("Für dieses Spiel gibt es keinen Import-Eintrag")?;
-    let position = state
-        .importer
-        .entry(&journal_id)
-        .ok()
-        .and_then(|e| e.desktop_position);
+    let entry = state.importer.entry(&journal_id).map_err(err)?;
     let restored = state.importer.restore(&journal_id).map_err(err)?;
     if game.source == GameSource::Connector {
         // The game comes from a launcher and stays; only its shortcut goes back.
@@ -859,20 +842,30 @@ fn restore_game(state: &AppState, id: i64) -> CmdResult<(PathBuf, Option<(String
         let files = lib.delete_game(id).map_err(err)?;
         state.covers().remove_files(&files);
     }
-    let placement = position.zip(
-        restored
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned()),
-    );
-    Ok((restored, placement.map(|(p, n)| (n, p))))
+    let placement = entry.desktop_position.map(|position| Placement {
+        path: restored.clone(),
+        position,
+        moved_at: entry.moved_at,
+    });
+    Ok((restored, placement))
+}
+
+/// A restored shortcut whose icon should go back to its old spot.
+struct Placement {
+    path: PathBuf,
+    position: IconPosition,
+    moved_at: i64,
 }
 
 /// Moves restored icons back to their old spots, in the background: Explorer
-/// needs a moment to show new files before they can be positioned.
-fn place_icons(items: Vec<(String, IconPosition)>) {
+/// needs a moment to show new files before they can be positioned. If several
+/// had the same spot, the last one imported gets it, as it sat there last.
+fn place_icons(mut items: Vec<Placement>) {
     if !items.is_empty() {
+        items.sort_by_key(|p| std::cmp::Reverse(p.moved_at));
+        let items = items.into_iter().map(|p| (p.path, p.position)).collect();
         std::thread::spawn(move || {
-            desktop_icons::apply_positions_when_visible(items, Duration::from_secs(5))
+            desktop_icons::place_when_visible(items, Duration::from_secs(5))
         });
     }
 }
