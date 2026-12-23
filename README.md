@@ -48,7 +48,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | 🧹 **Desktop aufräumen** | Liest die Verknüpfungen (`.lnk`, `.url`) vom eigenen und vom öffentlichen Desktop, erkennt die Spiele darunter und verschiebt sie in den App-Ordner. Jeder Schritt lässt sich rückgängig machen, auch an die alte Position auf dem Desktop. |
 | 🔌 **Launcher einlesen** | Findet alle installierten Spiele in Steam, Epic, Ubisoft Connect, EA App, Battle.net und Riot, ganz ohne Desktop-Verknüpfung. Beim Start prüft die App, was neu dazugekommen oder deinstalliert ist. Deinstallierte Spiele bleiben mit ihrer Spielzeit erhalten. |
 | 📂 **Eigene Spiele-Ordner** | Weitere Orte in den Einstellungen eintragen, zum Beispiel eine zweite Festplatte. Der Dienst (Steam, Epic, Ubisoft, EA, Battle.net, Riot) wird erkannt und lässt sich pro Ordner und pro Spiel ändern. Spiele ohne Launcher starten direkt über ihre `.exe`. |
-| 🗂️ **Game Space** | Cover-Grid oder Liste, Suche, Sortierung (Name, zuletzt gespielt, Spielzeit, hinzugefügt …), Filter nach Plattform, Genre, Tags und Spielzeitraum. „Weiterspielen“ zeigt oben das zuletzt gespielte Spiel. |
+| 🗂️ **Game Space** | Cover-Grid oder Liste, Suche, Sortierung (Name, zuletzt gespielt, Spielzeit, hinzugefügt …), Filter nach Plattform, Genre, Tags, Status und Spielzeitraum. „Weiterspielen“ zeigt oben das zuletzt gespielte Spiel. |
 | 🧩 **Boards** | Eigene Startseiten zum Selbst-Anordnen: Felder mit Titel, Spiele per Drag & Drop auf Plätze, Lücken inklusive. Felder können eine Sammlung automatisch zeigen, sich farblich an ihre Cover anpassen und horizontal scrollen. Ein Board lässt sich als Startseite festlegen. |
 | 🌌 **Hintergründe** | Jedes Board kann einen Hintergrund haben: eingebaute, teils animierte Szenen (Aurora, Synthwave, Ozean …) oder ein eigenes Bild oder Video, mit Ausrichtung und Abdunkeln. |
 | ⚡ **Schnellstart** | <kbd>Strg</kbd> + <kbd>K</kbd> öffnet eine Suche wie Spotlight. Ein paar Buchstaben oder Kürzel wie `bg3` tippen, <kbd>Enter</kbd> drücken, Spiel läuft. |
@@ -57,6 +57,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | 🖼️ **Cover und Infos** | Offizielle Store-Bilder von Steam und Epic, dazu optional IGDB und SteamGridDB. Eigene Bilder gehen per Klick oder Drag & Drop. |
 | 📁 **Sammlungen und Ansichten** | Sammlungen per Drag & Drop, gespeicherte Ansichten mit Filter, Sortierung und Layout. |
 | 🌍 **Deutsch und Englisch** | Umschaltbar in den Einstellungen. Beim ersten Start gilt die Windows-Sprache. |
+| 📝 **Status und Notizen** | „Will ich spielen“, „Spiele ich gerade“, „Durchgespielt“ oder „Abgebrochen“, dazu Notizen, die auch die Suche findet. Board-Felder können sich nach Status selbst füllen. |
 | 📌 **Tray** | Läuft nach dem Schließen neben der Uhr weiter und zählt die Spielzeit, auf Wunsch startet er mit Windows. |
 | 💾 **Sicherungen** | Sichert die Bibliothek einmal am Tag und vor jedem Datenbank-Umbau, mit „Wiederherstellen“ in den Einstellungen. |
 | 🔄 **Updates** | Sucht auf Wunsch beim Start nach neuen Versionen, mit den Kanälen „Stabil“ und „Dev“. Alle Updates sind signiert. |

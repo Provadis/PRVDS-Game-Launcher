@@ -14,6 +14,7 @@ use crate::error::{Error, Result};
 use crate::folders::{Choice, GameFolder, process_exe_of};
 use crate::model::{
     ArtOrigin, ArtVersion, Collection, Game, GamePatch, GameSource, NewGame, Platform, Session,
+    Status,
 };
 use crate::playtime::{OpenSession, TrackerEvent};
 use crate::query::{SavedView, ViewDefinition};
@@ -152,6 +153,11 @@ CREATE TABLE settings (
 ALTER TABLE sessions ADD COLUMN open INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX sessions_open ON sessions(game_id) WHERE open;
 "#,
+    // 0.6: how far the user is with a game, and notes.
+    r#"
+ALTER TABLE games ADD COLUMN status TEXT NOT NULL DEFAULT 'none';
+ALTER TABLE games ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+"#,
 ];
 
 /// Version of the database structure this app writes.
@@ -175,7 +181,7 @@ pub struct Library {
 const GAME_COLUMNS: &str = "id, name, platform, platform_id, shortcut_path, original_path, journal_id, \
     launch_target, install_dir, process_exe, cover_path, hero_path, added_at, last_played, play_count, \
     playtime_secs, favorite, hidden, genre, release_year, developer, summary, launch_args, source, installed, \
-    launch_with_bookmarks, store_platform";
+    launch_with_bookmarks, store_platform, status, notes";
 
 const BOOKMARK_COLUMNS: &str = "id, name, kind, target, args, enabled";
 
@@ -238,6 +244,8 @@ fn game_from_row(row: &Row) -> rusqlite::Result<Game> {
         collections: Vec::new(),
         bookmarks: Vec::new(),
         launch_with_bookmarks: row.get(25)?,
+        status: Status::parse(&row.get::<_, String>(27)?),
+        notes: row.get(28)?,
     })
 }
 
@@ -684,6 +692,8 @@ impl Library {
         set!(p.developer, "developer");
         set!(p.summary, "summary");
         set!(p.launch_with_bookmarks, "launch_with_bookmarks");
+        set!(p.status.map(Status::as_str), "status");
+        set!(p.notes, "notes");
         tx.commit()?;
         self.game(id)
     }
@@ -964,9 +974,11 @@ impl Library {
         Ok(rows)
     }
 
+    /// Counts a start. A game the user planned to play is now being played.
     pub fn record_launch(&self, id: i64, at: i64) -> Result<()> {
         self.conn.execute(
-            "UPDATE games SET play_count = play_count + 1, last_played = ?1 WHERE id = ?2",
+            "UPDATE games SET play_count = play_count + 1, last_played = ?1, \
+             status = CASE status WHEN 'planned' THEN 'playing' ELSE status END WHERE id = ?2",
             params![at, id],
         )?;
         Ok(())
@@ -1584,6 +1596,36 @@ mod tests {
         for e in t.progress() {
             assert!(!lib.track(&e).unwrap());
         }
+    }
+
+    #[test]
+    fn status_and_notes_stay() {
+        let lib = Library::open_in_memory().unwrap();
+        let g = lib.add_game(&new_game("Hades II")).unwrap();
+        assert_eq!((g.status, g.notes.as_str()), (Status::None, ""));
+        let patch = GamePatch {
+            status: Some(Status::Planned),
+            notes: Some("Zeile 1\nZeile 2".into()),
+            ..Default::default()
+        };
+        lib.update_game(g.id, &patch).unwrap();
+        lib.set_installed(g.id, false).unwrap();
+        let g = lib.game(g.id).unwrap();
+        assert_eq!(
+            (g.status, g.notes.as_str()),
+            (Status::Planned, "Zeile 1\nZeile 2")
+        );
+
+        // Only a planned game moves on by itself.
+        lib.record_launch(g.id, 100).unwrap();
+        assert_eq!(lib.game(g.id).unwrap().status, Status::Playing);
+        let done = GamePatch {
+            status: Some(Status::Finished),
+            ..Default::default()
+        };
+        lib.update_game(g.id, &done).unwrap();
+        lib.record_launch(g.id, 200).unwrap();
+        assert_eq!(lib.game(g.id).unwrap().status, Status::Finished);
     }
 
     #[test]

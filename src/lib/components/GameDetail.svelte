@@ -11,6 +11,7 @@
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
   import PlaytimePanel from "./PlaytimePanel.svelte";
+  import StatusPanel from "./StatusPanel.svelte";
   import TagEditor from "./TagEditor.svelte";
   import TrackingPanel from "./TrackingPanel.svelte";
 
@@ -230,6 +231,7 @@
         <div><dt>{t("Starts")}</dt><dd>{game.playCount}</dd></div>
       </dl>
     </div>
+    <StatusPanel {game} />
     <BookmarksPanel {game} />
     <div class="cols">
       <PlaytimePanel {game} />

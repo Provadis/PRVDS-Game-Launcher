@@ -840,6 +840,8 @@ mod tests {
             collections: vec![],
             bookmarks: Vec::new(),
             launch_with_bookmarks: false,
+            status: Default::default(),
+            notes: String::new(),
         };
         assert!(shortcut_matches(
             &cand(
@@ -1038,6 +1040,8 @@ mod tests {
             collections: vec![],
             bookmarks: Vec::new(),
             launch_with_bookmarks: false,
+            status: Default::default(),
+            notes: String::new(),
         }
     }
 

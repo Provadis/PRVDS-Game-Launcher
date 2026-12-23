@@ -4,6 +4,7 @@
   import { formatPlaytime, relativeDay } from "$lib/format";
   import type { Game } from "$lib/types";
   import Cover from "./Cover.svelte";
+  import StatusIcon from "./StatusIcon.svelte";
 
   let { games, size = 200 }: { games: Game[]; size?: number } = $props();
 
@@ -27,6 +28,7 @@
       }}>
       <button class="cover-btn" onclick={() => (app.openGame(g.id))} aria-label={t("{name} öffnen", { name: g.name })}>
         <Cover game={g} />
+        <span class="status"><StatusIcon status={g.status} /></span>
       </button>
       <button class="play" onclick={() => app.launch(g.id)} aria-label={t("{name} spielen", { name: g.name })} title={t("Spielen")}>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
@@ -57,7 +59,13 @@
     gap: 10px;
     min-width: 0;
   }
+  .status {
+    position: absolute;
+    top: calc(var(--size) * 0.07);
+    right: calc(var(--size) * 0.07);
+  }
   .cover-btn {
+    position: relative;
     padding: 0;
     border: 0;
     background: none;

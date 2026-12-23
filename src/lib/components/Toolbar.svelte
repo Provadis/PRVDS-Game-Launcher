@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n.svelte";
   import { app } from "$lib/state.svelte";
-  import { PLATFORMS, SORT_FIELDS, type Platform, type SortField } from "$lib/types";
+  import { PLATFORMS, SORT_FIELDS, STATUSES, type Platform, type SortField, type Status } from "$lib/types";
   import Icon from "./Icon.svelte";
 
   let { title, count, onSaveView }: { title: string; count: number; onSaveView?: () => void } = $props();
@@ -19,6 +19,7 @@
       (app.query.notPlayedForDays ? 1 : 0) +
       (app.query.playedWithinDays ? 1 : 0) +
       app.query.tags.length +
+      app.query.statuses.length +
       (app.query.genre ? 1 : 0) +
       (app.query.includeHidden ? 1 : 0),
   );
@@ -39,11 +40,17 @@
     app.query.tags = tags.includes(t) ? tags.filter((x) => x !== t) : [...tags, t];
   }
 
+  function toggleStatus(s: Status) {
+    const list = app.query.statuses;
+    app.query.statuses = list.includes(s) ? list.filter((x) => x !== s) : [...list, s];
+  }
+
   function resetFilters() {
     app.query.played = "any";
     app.query.notPlayedForDays = null;
     app.query.playedWithinDays = null;
     app.query.tags = [];
+    app.query.statuses = [];
     app.query.genre = null;
     app.query.includeHidden = false;
   }
@@ -118,6 +125,16 @@
           <button class="chip" class:active={app.query.played === "any"} onclick={() => (app.query.played = "any")}>{t("Alle")}</button>
           <button class="chip" class:active={app.query.played === "played"} onclick={() => (app.query.played = "played")}>{t("Gespielt")}</button>
           <button class="chip" class:active={app.query.played === "neverPlayed"} onclick={() => (app.query.played = "neverPlayed")}>{t("Noch nie gespielt")}</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>{t("Status")}</legend>
+        <div class="opts">
+          {#each STATUSES as s (s.id)}
+            <button class="chip" class:active={app.query.statuses.includes(s.id)} aria-pressed={app.query.statuses.includes(s.id)} onclick={() => toggleStatus(s.id)}>
+              {#if s.icon}<Icon name={s.icon} size={13} stroke={2.4} />{/if}{t(s.label)}
+            </button>
+          {/each}
         </div>
       </fieldset>
       <fieldset>

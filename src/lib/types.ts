@@ -16,6 +16,20 @@ export function platformLabel(p: Platform): string {
   return t(PLATFORMS.find((x) => x.id === p)?.label ?? p);
 }
 
+export type Status = "none" | "planned" | "playing" | "finished" | "dropped";
+
+export const STATUSES: { id: Status; label: string; icon: string }[] = [
+  { id: "none", label: "Kein Status", icon: "" },
+  { id: "planned", label: "Will ich spielen", icon: "bookmark" },
+  { id: "playing", label: "Spiele ich gerade", icon: "gamepad" },
+  { id: "finished", label: "Durchgespielt", icon: "check" },
+  { id: "dropped", label: "Abgebrochen", icon: "close" },
+];
+
+export function statusLabel(s: Status): string {
+  return t(STATUSES.find((x) => x.id === s)?.label ?? s);
+}
+
 export type GameSource = "desktop" | "connector";
 
 export type BookmarkKind = "link" | "program";
@@ -76,6 +90,8 @@ export interface Game {
   bookmarks: Bookmark[];
   /** Whether a normal start opens the bookmarks first. */
   launchWithBookmarks: boolean;
+  status: Status;
+  notes: string;
 }
 
 export type GamePatch = Partial<{
@@ -88,6 +104,8 @@ export type GamePatch = Partial<{
   installDir: string | null;
   processExe: string | null;
   launchWithBookmarks: boolean;
+  status: Status;
+  notes: string;
 }>;
 
 export interface Collection {
@@ -136,6 +154,8 @@ export interface GameQuery {
   favoritesOnly: boolean;
   includeHidden: boolean;
   played: PlayedFilter;
+  /** Empty = whatever the status. */
+  statuses: Status[];
   notPlayedForDays: number | null;
   playedWithinDays: number | null;
   sort: SortField;
@@ -152,6 +172,7 @@ export function emptyQuery(): GameQuery {
     favoritesOnly: false,
     includeHidden: false,
     played: "any",
+    statuses: [],
     notPlayedForDays: null,
     playedWithinDays: null,
     sort: "name",
@@ -336,6 +357,8 @@ export interface BoardField {
   slots: BoardSlot[];
   /** Set: the field shows this collection's games by itself (no slots). */
   collectionId?: number | null;
+  /** Set: the field shows all games with this status by itself. */
+  status?: Status | null;
 }
 
 export interface Board {

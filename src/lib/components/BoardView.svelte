@@ -3,7 +3,7 @@
   import { untrack } from "svelte";
   import { api } from "$lib/api";
   import { app } from "$lib/state.svelte";
-  import { MAX_FIELD_COLS, MAX_FIELD_ROWS, type Board, type BoardField, type Game } from "$lib/types";
+  import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, statusLabel, type Board, type BoardField, type Game } from "$lib/types";
   import { auraOf, boardAuraOn, fieldWash, rgba } from "$lib/aura";
   import BackgroundPicker from "./BackgroundPicker.svelte";
   import BoardBackdrop from "./BoardBackdrop.svelte";
@@ -41,32 +41,39 @@
   const fieldH = (f: BoardField) =>
     toStep(HEAD + f.rows * CH + (f.rows - 1) * GAP + 2 * PAD + (scrolls(f) ? SCROLLBAR : 0));
 
-  // ---- collection fields ------------------------------------------------------
+  // ---- fields that fill themselves ----------------------------------------------
 
-  function collectionGames(f: BoardField): Game[] {
+  /** Shows the games of a collection or with a status instead of placed ones. */
+  const auto = (f: BoardField) => f.collectionId != null || f.status != null;
+
+  function autoGames(f: BoardField): Game[] {
     const cid = f.collectionId;
-    if (cid == null) return [];
     return app.games
-      .filter((g) => !g.hidden && g.collections.includes(cid))
+      .filter((g) => !g.hidden && (cid != null ? g.collections.includes(cid) : g.status === f.status))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
-  /** Columns of the slot grid: a collection field grows sideways to fit all its games. */
+  /** Columns of the slot grid: such a field grows sideways to fit all its games. */
   function gridCols(f: BoardField) {
-    if (f.collectionId == null) return f.cols;
-    return Math.max(f.cols, Math.ceil(collectionGames(f).length / f.rows));
+    if (!auto(f)) return f.cols;
+    return Math.max(f.cols, Math.ceil(autoGames(f).length / f.rows));
   }
   /** Every game in a field with its place. */
   function placed(f: BoardField): { col: number; row: number; game: Game }[] {
-    if (f.collectionId != null) {
+    if (auto(f)) {
       const cols = gridCols(f);
-      return collectionGames(f).map((game, i) => ({ col: i % cols, row: Math.floor(i / cols), game }));
+      return autoGames(f).map((game, i) => ({ col: i % cols, row: Math.floor(i / cols), game }));
     }
     return f.slots.flatMap((s) => {
       const game = app.byId.get(s.gameId);
       return game ? [{ col: s.col, row: s.row, game }] : [];
     });
   }
-  const collectionName = (f: BoardField) => app.collections.find((c) => c.id === f.collectionId)?.name;
+  /** What a field that fills itself shows, for the edit mode. */
+  function autoLabel(f: BoardField) {
+    if (f.collectionId == null) return t("Status: {name}", { name: statusLabel(f.status ?? "none") });
+    const name = app.collections.find((c) => c.id === f.collectionId)?.name;
+    return name ? t("Sammlung: {name}", { name }) : t("Sammlung (gelöscht)");
+  }
 
   let board = $derived(app.boards.find((b) => b.id === id) ?? null);
   let draft = $state<Board | null>(null);
@@ -160,15 +167,18 @@
     });
   }
 
-  function addField(collectionId: number | null = null) {
+  /** `source`: what fills the field, "c" and a collection's id or "s" and a status. */
+  function addField(source = "") {
     if (!draft) return;
     const ids = new Set(draft.fields.map((f) => f.id));
     let n = draft.fields.length;
     while (ids.has(`f${n}`)) n++;
     const bottom = Math.max(0, ...draft.fields.map((f) => Math.ceil(rect(f).b / STEP) + 1));
-    const collection = app.collections.find((c) => c.id === collectionId);
-    const field: BoardField = { id: `f${n}`, title: collection?.name ?? t("Neues Feld"), x: 0, y: bottom, cols: 4, rows: 1, slots: [], collectionId: collection?.id ?? null };
-    if (collection) field.cols = Math.min(Math.max(1, collectionGames(field).length), 8);
+    const collection = source.startsWith("c") ? app.collections.find((c) => c.id === Number(source.slice(1))) : undefined;
+    const status = STATUSES.find((s) => source === `s${s.id}`);
+    const title = collection?.name ?? (status ? t(status.label) : t("Neues Feld"));
+    const field: BoardField = { id: `f${n}`, title, x: 0, y: bottom, cols: 4, rows: 1, slots: [], collectionId: collection?.id ?? null, status: status?.id ?? null };
+    if (auto(field)) field.cols = Math.min(Math.max(1, autoGames(field).length), 8);
     draft.fields.push(field);
   }
 
@@ -188,7 +198,7 @@
 
   function removeField(f: BoardField) {
     if (!draft) return;
-    if (f.collectionId == null && f.slots.length && !confirm(t("Feld „{name}“ mit {n} Spielen entfernen?", { name: f.title || t("ohne Titel"), n: f.slots.length }))) return;
+    if (!auto(f) && f.slots.length && !confirm(t("Feld „{name}“ mit {n} Spielen entfernen?", { name: f.title || t("ohne Titel"), n: f.slots.length }))) return;
     draft.fields = draft.fields.filter((x) => x.id !== f.id);
   }
 
@@ -240,7 +250,7 @@
   const GAME_MIME = "application/x-game-id";
 
   function gameAt(f: BoardField, col: number, row: number): Game | null {
-    if (f.collectionId != null) return collectionGames(f)[row * gridCols(f) + col] ?? null;
+    if (auto(f)) return autoGames(f)[row * gridCols(f) + col] ?? null;
     const s = f.slots.find((x) => x.col === col && x.row === row);
     return s ? (app.byId.get(s.gameId) ?? null) : null;
   }
@@ -261,7 +271,7 @@
   }
 
   function canDrop(e: DragEvent, f: BoardField) {
-    return !!draft && f.collectionId == null && !!e.dataTransfer?.types.includes(GAME_MIME);
+    return !!draft && !auto(f) && !!e.dataTransfer?.types.includes(GAME_MIME);
   }
 
   function dropOnSlot(e: DragEvent, f: BoardField, col: number, row: number) {
@@ -312,21 +322,28 @@
           <span class="badge">{t("Bearbeiten")}</span>
           <span class="spacer"></span>
           <button class="btn" onclick={() => addField()}><Icon name="plus" size={16} />{t("Feld hinzufügen")}</button>
-          {#if app.collections.length}
-            <select
-              class="input collection-pick"
-              aria-label={t("Sammlung als Feld hinzufügen")}
-              onchange={(e) => {
-                const v = Number(e.currentTarget.value);
-                e.currentTarget.value = "";
-                if (v) addField(v);
-              }}>
-              <option value="">{t("Sammlung als Feld …")}</option>
-              {#each app.collections as c (c.id)}
-                <option value={c.id}>{c.name}</option>
+          <select
+            class="input collection-pick"
+            aria-label={t("Feld hinzufügen, das sich selbst füllt")}
+            onchange={(e) => {
+              const v = e.currentTarget.value;
+              e.currentTarget.value = "";
+              if (v) addField(v);
+            }}>
+            <option value="">{t("Automatisches Feld …")}</option>
+            {#if app.collections.length}
+              <optgroup label={t("Sammlungen")}>
+                {#each app.collections as c (c.id)}
+                  <option value="c{c.id}">{c.name}</option>
+                {/each}
+              </optgroup>
+            {/if}
+            <optgroup label={t("Status")}>
+              {#each STATUSES.filter((s) => s.id !== "none") as s (s.id)}
+                <option value="s{s.id}">{t(s.label)}</option>
               {/each}
-            </select>
-          {/if}
+            </optgroup>
+          </select>
           <span class="bg-wrap">
             <button class="btn" class:active={pickingBg} onclick={() => (pickingBg = !pickingBg)}><Icon name="image" size={16} />{t("Hintergrund")}</button>
             {#if pickingBg}
@@ -367,7 +384,7 @@
                   <Icon name="grip" size={18} />
                 </button>
                 <input class="title-input" bind:value={f.title} placeholder={t("Titel")} aria-label={t("Titel des Felds")} />
-                {#if f.collectionId != null}<span class="badge small" title={t("Zeigt die Spiele der Sammlung von selbst")}>{collectionName(f) ? t("Sammlung: {name}", { name: collectionName(f) ?? "" }) : t("Sammlung (gelöscht)")}</span>{/if}
+                {#if auto(f)}<span class="badge small" title={t("Füllt sich von selbst")}>{autoLabel(f)}</span>{/if}
                 <span class="muted size">{f.cols} × {f.rows}</span>
                 <button class="icon-btn" onclick={() => removeField(f)} aria-label={t("Feld entfernen")} title={t("Feld entfernen")}><Icon name="trash" size={15} /></button>
               {:else}
@@ -396,8 +413,8 @@
                     ondrop={(e) => dropOnSlot(e, f, col, row)}>
                     {#if g}
                       {@const aura = auraFor(g)}
-                      <div class="game" class:dim={!g.installed} class:glow={!!aura} style={aura ? `--aura: ${rgba(aura, 1)}` : undefined} draggable={editing && f.collectionId == null} ondragstart={(e) => dragGame(e, g.id, key)} role="presentation">
-                        {#if editing && f.collectionId != null}
+                      <div class="game" class:dim={!g.installed} class:glow={!!aura} style={aura ? `--aura: ${rgba(aura, 1)}` : undefined} draggable={editing && !auto(f)} ondragstart={(e) => dragGame(e, g.id, key)} role="presentation">
+                        {#if editing && auto(f)}
                           <Cover game={g} showBadge={false} radius={10} />
                         {:else if editing}
                           <Cover game={g} showBadge={false} radius={10} />
@@ -411,7 +428,7 @@
                           </button>
                         {/if}
                       </div>
-                    {:else if editing && f.collectionId == null}
+                    {:else if editing && !auto(f)}
                       <span class="plus" aria-hidden="true">+</span>
                     {/if}
                   </div>
@@ -610,7 +627,8 @@
     cursor: grabbing;
   }
   .title-input {
-    flex: 1;
+    flex: 1 0 70px;
+    width: 0;
     min-width: 0;
     font-family: var(--font-display);
     font-size: 18px;
@@ -659,6 +677,9 @@
     padding: 3px 9px;
     font-size: 12px;
     white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .slot {
     position: relative;
