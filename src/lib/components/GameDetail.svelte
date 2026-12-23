@@ -3,7 +3,7 @@
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { api } from "$lib/api";
   import { app } from "$lib/state.svelte";
-  import { formatPlaytime, placeholderColors, relativeDay } from "$lib/format";
+  import { formatPlaytime, formatSize, placeholderColors, relativeDay } from "$lib/format";
   import { platformLabel, type ArtKind, type GamePatch } from "$lib/types";
   import ArtPicker from "./ArtPicker.svelte";
   import BookmarksPanel from "./BookmarksPanel.svelte";
@@ -31,6 +31,7 @@
     const b = app.back;
     if (b.kind === "board") return app.boards.find((x) => x.id === b.id)?.name ?? t("Bibliothek");
     if (b.kind === "settings") return t("Einstellungen");
+    if (b.kind === "storage") return t("Speicherplatz");
     if (b.kind === "import") return t("Import");
     return t("Bibliothek");
   });
@@ -229,6 +230,7 @@
         <div><dt>{t("Spielzeit")}</dt><dd>{formatPlaytime(game.playtimeSecs)}</dd></div>
         <div><dt>{t("Zuletzt gespielt")}</dt><dd>{relativeDay(game.lastPlayed)}</dd></div>
         <div><dt>{t("Starts")}</dt><dd>{game.playCount}</dd></div>
+        <div><dt>{t("Größe")}</dt><dd>{formatSize(game)}</dd></div>
       </dl>
     </div>
     <StatusPanel {game} />

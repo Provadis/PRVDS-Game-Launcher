@@ -13,7 +13,7 @@ rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 thiserror = "2"
 dirs = "6"
 strsim = "0.11"
-sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+sysinfo = { version = "0.37", default-features = false, features = ["system", "disk"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 percent-encoding = "2"
 base64 = "0.22"
@@ -27,6 +27,7 @@ windows = { version = "0.62", features = [
   "Win32_Graphics_Gdi",
   "Win32_System_Com",
   "Win32_System_Ole",
+  "Win32_System_Threading",
   "Win32_System_Variant",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",

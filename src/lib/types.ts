@@ -92,6 +92,8 @@ export interface Game {
   launchWithBookmarks: boolean;
   status: Status;
   notes: string;
+  /** Space on disk; null if unknown. */
+  sizeBytes: number | null;
 }
 
 export type GamePatch = Partial<{
@@ -107,6 +109,21 @@ export type GamePatch = Partial<{
   status: Status;
   notes: string;
 }>;
+
+export interface Drive {
+  /** Where it is mounted, e.g. "C:\\". */
+  name: string;
+  total: number;
+  free: number;
+  /** Space of the games on it. */
+  games: number;
+}
+
+export interface StorageReport {
+  drives: Drive[];
+  /** Games whose size is still to be determined. */
+  pending: number;
+}
 
 export type BulkAction =
   | { type: "addTag" | "removeTag"; tag: string }
@@ -148,7 +165,8 @@ export type SortField =
   | "playtime"
   | "playCount"
   | "releaseYear"
-  | "genre";
+  | "genre"
+  | "size";
 
 export const SORT_FIELDS: { id: SortField; label: string; defaultDesc: boolean }[] = [
   { id: "name", label: "Name", defaultDesc: false },
@@ -159,6 +177,7 @@ export const SORT_FIELDS: { id: SortField; label: string; defaultDesc: boolean }
   { id: "releaseYear", label: "Erscheinungsjahr", defaultDesc: true },
   { id: "platform", label: "Plattform", defaultDesc: false },
   { id: "genre", label: "Genre", defaultDesc: false },
+  { id: "size", label: "Größe", defaultDesc: true },
 ];
 
 export type PlayedFilter = "any" | "played" | "neverPlayed";

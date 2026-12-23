@@ -18,6 +18,7 @@ pub enum SortField {
     PlayCount,
     ReleaseYear,
     Genre,
+    Size,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -205,6 +206,7 @@ impl GameQuery {
                 SortField::Playtime => opt(Some(a.playtime_secs), Some(b.playtime_secs), d),
                 SortField::PlayCount => opt(Some(a.play_count), Some(b.play_count), d),
                 SortField::ReleaseYear => opt(a.release_year, b.release_year, d),
+                SortField::Size => opt(a.size_bytes, b.size_bytes, d),
                 SortField::Genre => opt(
                     a.genre.as_ref().map(|s| s.to_lowercase()),
                     b.genre.as_ref().map(|s| s.to_lowercase()),
@@ -255,6 +257,7 @@ mod tests {
             launch_with_bookmarks: false,
             status: Default::default(),
             notes: String::new(),
+            size_bytes: None,
         }
     }
 

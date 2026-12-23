@@ -8,6 +8,7 @@ export type Screen =
   | { kind: "detail"; id: number }
   | { kind: "board"; id: number }
   | { kind: "import"; from?: "desktop" | "launchers" }
+  | { kind: "storage" }
   | { kind: "settings" };
 
 export type Source =

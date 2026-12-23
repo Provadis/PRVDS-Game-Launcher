@@ -23,6 +23,7 @@ pub mod playtime;
 pub mod query;
 pub mod scanner;
 pub mod secrets;
+pub mod storage;
 pub mod util;
 
 pub use error::{Error, Result};

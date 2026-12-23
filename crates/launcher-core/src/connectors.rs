@@ -842,6 +842,7 @@ mod tests {
             launch_with_bookmarks: false,
             status: Default::default(),
             notes: String::new(),
+            size_bytes: None,
         };
         assert!(shortcut_matches(
             &cand(
@@ -1042,6 +1043,7 @@ mod tests {
             launch_with_bookmarks: false,
             status: Default::default(),
             notes: String::new(),
+            size_bytes: None,
         }
     }
 

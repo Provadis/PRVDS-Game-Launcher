@@ -57,6 +57,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | 🖼️ **Cover und Infos** | Offizielle Store-Bilder von Steam und Epic, dazu optional IGDB und SteamGridDB. Eigene Bilder gehen per Klick oder Drag & Drop. |
 | 📁 **Sammlungen und Ansichten** | Sammlungen per Drag & Drop, gespeicherte Ansichten mit Filter, Sortierung und Layout. |
 | 🌍 **Deutsch und Englisch** | Umschaltbar in den Einstellungen. Beim ersten Start gilt die Windows-Sprache. |
+| 💽 **Speicherplatz** | Zeigt, wie viel Platz jedes Spiel belegt und wie voll die Laufwerke sind. Große, lange nicht gespielte Spiele fallen sofort auf. |
 | ☑️ **Mehrere Spiele bearbeiten** | Mit Strg+Klick, Umschalt+Klick oder „Auswählen“ markieren und zusammen taggen, in Sammlungen legen, verstecken oder den Status setzen, mit „Rückgängig“. |
 | 📝 **Status und Notizen** | „Will ich spielen“, „Spiele ich gerade“, „Durchgespielt“ oder „Abgebrochen“, dazu Notizen, die auch die Suche findet. Board-Felder können sich nach Status selbst füllen. |
 | 📌 **Tray** | Läuft nach dem Schließen neben der Uhr weiter und zählt die Spielzeit, auf Wunsch startet er mit Windows. |

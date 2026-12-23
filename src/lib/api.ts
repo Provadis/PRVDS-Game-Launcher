@@ -9,6 +9,7 @@ import type {
   BookmarkInput,
   BulkResult,
   BulkStep,
+  StorageReport,
   Candidate,
   Collection,
   FolderStatus,
@@ -48,6 +49,12 @@ export const api = {
   getGame: (id: number) => invoke<Game>("get_game", { id }),
   updateGame: (id: number, patch: GamePatch) => invoke<Game>("update_game", { id, patch }),
   bulkEdit: (steps: BulkStep[]) => invoke<BulkResult>("bulk_edit", { steps }),
+  storageReport: () => invoke<StorageReport>("storage_report"),
+  /** Determines all sizes again; how many games are left. */
+  recheckSizes: () => invoke<number>("recheck_sizes"),
+  openInstallDir: (id: number) => invoke<void>("open_install_dir", { id }),
+  /** Opens the launcher the game can be uninstalled with. */
+  openStore: (id: number) => invoke<void>("open_store", { id }),
   /** Null when the user cancelled. Without `withBookmarks` the game's default applies. */
   launchGame: (id: number, withBookmarks: boolean | null = null) =>
     invoke<Game | null>("launch_game", { id, withBookmarks }),

@@ -177,6 +177,8 @@ pub struct Game {
     pub status: Status,
     /// Free text of the user.
     pub notes: String,
+    /// Space on disk; `None` if unknown.
+    pub size_bytes: Option<i64>,
 }
 
 impl Game {
