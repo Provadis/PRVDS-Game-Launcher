@@ -408,6 +408,9 @@ export interface BoardField {
   /** Position in grid steps. */
   x: number;
   y: number;
+  /** Px beyond that grid step, for places between two steps. */
+  dx?: number;
+  dy?: number;
   /** Size in cover slots. */
   cols: number;
   rows: number;
