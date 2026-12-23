@@ -13,8 +13,8 @@ use crate::model::Status;
 /// Wider fields than the window scroll sideways.
 pub const MAX_FIELD_COLS: u32 = 60;
 pub const MAX_FIELD_ROWS: u32 = 8;
-/// Highest field, in grid steps: the most rows with covers half as high again.
-pub const MAX_FIELD_HEIGHT: u32 = 120;
+/// Highest field, in px: the most rows with covers half as high again.
+pub const MAX_FIELD_HEIGHT: u32 = 2880;
 /// How far a field may sit from the board origin, in grid steps.
 pub const MAX_BOARD_CELL: u32 = 400;
 
@@ -112,7 +112,7 @@ pub struct BoardField {
     /// Size in cover slots.
     pub cols: u32,
     pub rows: u32,
-    /// Height in grid steps if it is more than the rows need, so that the
+    /// Height in px if it is more than the rows need, so that the
     /// field ends level with another one.
     pub height: Option<u32>,
     pub slots: Vec<BoardSlot>,
@@ -418,13 +418,13 @@ mod tests {
 
     #[test]
     fn field_height_is_optional_and_bounded() {
-        let json = r#"[{"id":"a"},{"id":"b","height":43},{"id":"c","height":5000}]"#;
+        let json = r#"[{"id":"a"},{"id":"b","height":1032},{"id":"c","height":5000}]"#;
         let fields: Vec<BoardField> = serde_json::from_str(json).unwrap();
         let heights: Vec<_> = normalize_fields(fields, |_| true)
             .iter()
             .map(|f| f.height)
             .collect();
-        assert_eq!(heights, [None, Some(43), None]);
+        assert_eq!(heights, [None, Some(1032), None]);
     }
 
     #[test]

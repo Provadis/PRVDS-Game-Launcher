@@ -53,7 +53,7 @@
   /** The least room below the covers. */
   const minFoot = (f: BoardField) => 2 * PAD + (scrolls(f) ? SCROLLBAR : 0);
   const naturalH = (f: BoardField) => toStep(HEAD + coversH(f) + minFoot(f));
-  const fieldH = (f: BoardField) => Math.max(naturalH(f), (f.height ?? 0) * STEP);
+  const fieldH = (f: BoardField) => Math.max(naturalH(f), f.height ?? 0);
   const bottom = (f: BoardField) => f.y * STEP + fieldH(f);
   const stretched = (f: BoardField) => fieldH(f) > naturalH(f);
   /** Height of a slot. A field pulled to the edge of another one shares its
@@ -315,10 +315,10 @@
     const edges = (draft?.fields ?? []).flatMap((o): Height[] => {
       const r = rect(o);
       if (o.id === f.id || (r.l < own.r && own.l < r.r)) return [];
-      const height = r.b / STEP - f.y;
-      const under = whole.findLast((h) => px(h) < height * STEP);
+      const height = r.b - f.y * STEP;
+      const under = whole.findLast((h) => px(h) < height);
       // Covers get at most half as high again.
-      if (!under || (height * STEP - px(under)) / under.rows > CH / 2) return [];
+      if (!under || (height - px(under)) / under.rows > CH / 2) return [];
       return [{ rows: under.rows, height }];
     });
     const off = (h: Height) => Math.abs(px(h) - wanted);

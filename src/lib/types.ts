@@ -411,7 +411,7 @@ export interface BoardField {
   /** Size in cover slots. */
   cols: number;
   rows: number;
-  /** Height in grid steps, if it is more than the rows need. */
+  /** Height in px, if it is more than the rows need. */
   height?: number | null;
   slots: BoardSlot[];
   /** Set: the field shows this collection's games by itself (no slots). */
