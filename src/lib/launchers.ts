@@ -1,39 +1,24 @@
 import { api } from "./api";
 import { app } from "./state.svelte";
+import { readPref, writePref } from "./prefs";
 import { t } from "./i18n.svelte";
-
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
 
 /** Whether the launchers are checked at start-up (default on). */
 export function syncLaunchersOnStart(): boolean {
-  return read("syncLaunchers") !== "false";
+  return readPref("syncLaunchers") !== "false";
 }
 
 export function setSyncLaunchersOnStart(on: boolean) {
-  try {
-    localStorage.setItem("syncLaunchers", String(on));
-  } catch {
-    // Storage unavailable: the choice lasts for this session only.
-  }
+  writePref("syncLaunchers", String(on));
 }
 
 /** Whether desktop shortcuts of launcher games are tidied away (default off). */
 export function tidyDesktopShortcuts(): boolean {
-  return read("tidyDesktop") === "true";
+  return readPref("tidyDesktop") === "true";
 }
 
 export function setTidyDesktopShortcuts(on: boolean) {
-  try {
-    localStorage.setItem("tidyDesktop", String(on));
-  } catch {
-    // Storage unavailable: the choice lasts for this session only.
-  }
+  writePref("tidyDesktop", String(on));
 }
 
 /** Moves desktop shortcuts of launcher games into the library folder (positions are kept). */
@@ -72,8 +57,9 @@ export async function syncOnStart() {
     }
     // Only speak up when there is more than last time, so games the user
     // chose not to import don't nag on every start.
-    const before = Number(read("launcherNewGames") ?? "0");
+    let before = 0;
     try {
+      before = Number(localStorage.getItem("launcherNewGames") ?? "0");
       localStorage.setItem("launcherNewGames", String(r.newGames));
     } catch {
       // ignore

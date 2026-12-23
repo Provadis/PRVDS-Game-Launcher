@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use launcher_core::artwork::ArtClient;
+use launcher_core::backup::Backups;
 use launcher_core::bookmarks::LaunchGate;
 use launcher_core::covers::CoverStore;
 use launcher_core::importer::Importer;
@@ -16,6 +17,10 @@ pub struct AppState {
     pub secrets: SecretStore,
     pub tracker: Mutex<Tracker>,
     pub launches: LaunchGate,
+    pub backups: Backups,
+    /// Why the library could not be opened. While set, `lib` is an empty
+    /// stand-in and the interface only offers to restore a backup.
+    pub problem: Mutex<Option<String>>,
     pub data_dir: PathBuf,
 }
 
@@ -32,7 +37,12 @@ impl AppState {
         if !report.completed.is_empty() || !report.rolled_back.is_empty() {
             eprintln!("Import-Journal repariert: {report:?}");
         }
-        let lib = Library::open(&data_dir.join("library.db"))?;
+        let backups = Backups::new(data_dir.join("backups"));
+        let (lib, problem) =
+            match Library::open_backed_up(&data_dir.join("library.db"), Some(&backups)) {
+                Ok(lib) => (lib, None),
+                Err(e) => (Library::open_in_memory()?, Some(e.to_string())),
+            };
         let secrets = SecretStore::new(&data_dir);
         let art = ArtClient::new(secrets.load());
         Ok(Self {
@@ -42,8 +52,14 @@ impl AppState {
             secrets,
             tracker: Mutex::new(Tracker::new()),
             launches: LaunchGate::default(),
+            backups,
+            problem: Mutex::new(problem),
             data_dir,
         })
+    }
+
+    pub fn library_path(&self) -> PathBuf {
+        self.data_dir.join("library.db")
     }
 
     pub fn covers(&self) -> CoverStore<'_> {

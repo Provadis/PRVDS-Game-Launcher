@@ -6,6 +6,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::artwork::ArtKind;
+use crate::backup::{Backups, Reason};
 use crate::boards::{Board, BoardField, BoardLayout, normalize_background, normalize_fields};
 use crate::bookmarks::{Bookmark, BookmarkInput, BookmarkKind};
 use crate::connectors::{InstalledGame, match_existing};
@@ -138,7 +139,17 @@ CREATE TABLE folder_choices (
 );
 ALTER TABLE games ADD COLUMN store_platform TEXT;
 "#,
+    // 0.6: the interface's settings, so they are part of a backup.
+    r#"
+CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"#,
 ];
+
+/// Version of the database structure this app writes.
+pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// How many replaced images are kept per game, separately for covers and heroes.
 pub const KEEP_PREVIOUS: usize = 10;
@@ -226,22 +237,37 @@ fn game_from_row(row: &Row) -> rusqlite::Result<Game> {
 
 impl Library {
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_backed_up(path, None)
+    }
+
+    /// Opens the library. If its structure has to change for this version, it
+    /// is backed up first; without that backup nothing is changed.
+    pub fn open_backed_up(path: &Path, backups: Option<&Backups>) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|source| Error::Io {
                 path: parent.into(),
                 source,
             })?;
         }
-        Self::init(Connection::open(path)?)
+        Self::init(Connection::open(path)?, backups)
     }
 
     pub fn open_in_memory() -> Result<Self> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, None)
     }
 
-    fn init(conn: Connection) -> Result<Self> {
+    fn init(conn: Connection, backups: Option<&Backups>) -> Result<Self> {
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
+        let state: String = conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+        if state != "ok" {
+            return Err(Error::Other(format!("Datenbank beschädigt: {state}")));
+        }
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if let Some(backups) = backups
+            && (1..SCHEMA_VERSION).contains(&version)
+        {
+            backups.create_from(&conn, Reason::Upgrade, now())?;
+        }
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
             conn.execute_batch(&format!(
                 "BEGIN; {sql} PRAGMA user_version = {}; COMMIT;",
@@ -249,6 +275,43 @@ impl Library {
             ))?;
         }
         Ok(Self { conn })
+    }
+
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    /// Takes over everything from another database of the same structure, in
+    /// one step: if it fails, nothing has changed.
+    pub(crate) fn replace_contents(&mut self, from: &Connection) -> Result<()> {
+        let copy = rusqlite::backup::Backup::new(from, &mut self.conn)?;
+        copy.run_to_completion(1000, std::time::Duration::ZERO, None)?;
+        drop(copy);
+        self.conn.execute_batch("PRAGMA journal_mode = WAL;")?;
+        Ok(())
+    }
+
+    // ---- settings ----------------------------------------------------------
+
+    pub fn settings(&self) -> Result<HashMap<String, String>> {
+        let mut stmt = self.conn.prepare("SELECT key, value FROM settings")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// `None` removes the setting, so its default applies again.
+    pub fn set_setting(&self, key: &str, value: Option<&str>) -> Result<()> {
+        match value {
+            Some(v) => self.conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, v],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM settings WHERE key = ?1", [key])?,
+        };
+        Ok(())
     }
 
     // ---- games -------------------------------------------------------------
@@ -756,6 +819,38 @@ impl Library {
     }
 
     /// Games whose images were last checked before `before`, longest ago first.
+    /// Forgets images whose file is gone (after restoring a backup), so they
+    /// are looked up again. Returns the games that lost their current one.
+    pub fn forget_missing_art(&self) -> Result<Vec<i64>> {
+        let rows: Vec<(i64, i64, String, String)> = self
+            .conn
+            .prepare("SELECT id, game_id, kind, path FROM art")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let tx = self.conn.unchecked_transaction()?;
+        let mut games = Vec::new();
+        for (id, game_id, kind, path) in rows {
+            if Path::new(&path).is_file() {
+                continue;
+            }
+            tx.execute("DELETE FROM art WHERE id = ?1", [id])?;
+            let column = if kind == "hero" {
+                "hero_path"
+            } else {
+                "cover_path"
+            };
+            let n = tx.execute(
+                &format!("UPDATE games SET {column} = NULL WHERE id = ?1 AND {column} = ?2"),
+                params![game_id, path],
+            )?;
+            if n > 0 && !games.contains(&game_id) {
+                games.push(game_id);
+            }
+        }
+        tx.commit()?;
+        Ok(games)
+    }
+
     pub fn art_check_due(&self, before: i64) -> Result<Vec<i64>> {
         let mut stmt = self.conn.prepare(
             "SELECT id FROM games WHERE COALESCE(art_checked_at, 0) < ?1 \
@@ -1252,11 +1347,95 @@ mod tests {
             [],
         )
         .unwrap();
-        let lib = Library::init(conn).unwrap();
+        let lib = Library::init(conn, None).unwrap();
         let g = &lib.games().unwrap()[0];
         assert_eq!(g.source, GameSource::Desktop);
         assert!(g.installed && g.launch_args.is_none());
         assert!(g.bookmarks.is_empty() && !g.launch_with_bookmarks);
+    }
+
+    #[test]
+    fn backs_up_before_changing_the_structure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("library.db");
+        let old = Connection::open(&db).unwrap();
+        old.execute_batch(&format!("{} PRAGMA user_version = 1;", MIGRATIONS[0]))
+            .unwrap();
+        old.execute(
+            "INSERT INTO games (name, platform, shortcut_path, added_at) VALUES ('Old', 'steam', 'x.url', 1)",
+            [],
+        )
+        .unwrap();
+        drop(old);
+        let version = |p: &Path| -> i64 {
+            let conn = Connection::open(p).unwrap();
+            conn.query_row("PRAGMA user_version", [], |r| r.get(0))
+                .unwrap()
+        };
+
+        // No backup possible (a file is in the way): nothing changes.
+        let blocked = tmp.path().join("blocked");
+        std::fs::write(&blocked, "").unwrap();
+        assert!(Library::open_backed_up(&db, Some(&Backups::new(&blocked))).is_err());
+        assert_eq!(version(&db), 1);
+
+        let backups = Backups::new(tmp.path().join("backups"));
+        let lib = Library::open_backed_up(&db, Some(&backups)).unwrap();
+        assert_eq!(lib.games().unwrap()[0].name, "Old");
+        drop(lib);
+        assert_eq!(version(&db), SCHEMA_VERSION);
+        let made = backups.list();
+        assert_eq!((made.len(), made[0].reason), (1, Reason::Upgrade));
+        assert_eq!(version(&backups.dir().join(&made[0].name)), 1);
+
+        // Up to date: no further backup. And the old one can be restored.
+        let mut lib = Library::open_backed_up(&db, Some(&backups)).unwrap();
+        assert_eq!(backups.list().len(), 1);
+        lib.delete_game(1).unwrap();
+        backups.restore(&mut lib, &made[0].name, 5).unwrap();
+        assert_eq!(lib.games().unwrap()[0].name, "Old");
+    }
+
+    #[test]
+    fn a_failed_upgrade_loses_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("library.db");
+        let old = Connection::open(&db).unwrap();
+        // The table of a later step is already there, so that step fails.
+        old.execute_batch(&format!(
+            "{} CREATE TABLE boards (x); PRAGMA user_version = 1; \
+             INSERT INTO games (name, platform, shortcut_path, added_at) VALUES ('Old', 'steam', 'x', 1);",
+            MIGRATIONS[0]
+        ))
+        .unwrap();
+        drop(old);
+        let backups = Backups::new(tmp.path().join("backups"));
+        assert!(Library::open_backed_up(&db, Some(&backups)).is_err());
+        let conn = Connection::open(&db).unwrap();
+        let name: String = conn
+            .query_row("SELECT name FROM games", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(name, "Old");
+        assert_eq!(backups.list().len(), 1);
+    }
+
+    #[test]
+    fn forgets_images_whose_file_is_gone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = Library::open_in_memory().unwrap();
+        let g = lib.add_game(&new_game("Hades II")).unwrap();
+        let there = tmp.path().join("hero.jpg");
+        std::fs::write(&there, "x").unwrap();
+        let there = there.to_string_lossy().into_owned();
+        let origin = ArtOrigin::default();
+        lib.add_art(g.id, ArtKind::Cover, "/gone.jpg", &origin, false)
+            .unwrap();
+        lib.add_art(g.id, ArtKind::Hero, &there, &origin, false)
+            .unwrap();
+        assert_eq!(lib.forget_missing_art().unwrap(), [g.id]);
+        let g = lib.game(g.id).unwrap();
+        assert_eq!((g.cover_path, g.hero_path), (None, Some(there)));
+        assert!(lib.forget_missing_art().unwrap().is_empty());
     }
 
     #[test]
@@ -1275,7 +1454,7 @@ mod tests {
              VALUES ('Old', 'steam', 'x.url', 1, '1-cover-1.jpg');"
         ))
         .unwrap();
-        let lib = Library::init(conn).unwrap();
+        let lib = Library::init(conn, None).unwrap();
         let cover = lib.current_art(1, ArtKind::Cover).unwrap().unwrap();
         assert_eq!(cover.path, "1-cover-1.jpg");
         assert!(!cover.chosen && cover.source.is_none());

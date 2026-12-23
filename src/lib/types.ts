@@ -237,6 +237,22 @@ export interface Settings {
   desktopDirs: string[];
 }
 
+export interface BackupInfo {
+  /** File name, which identifies the backup. */
+  name: string;
+  createdAt: number;
+  reason: "daily" | "upgrade" | "manual" | "restore";
+  bytes: number;
+}
+
+/** Where library and shortcuts folder disagree after restoring a backup. */
+export interface ShortcutDifferences {
+  /** Names of games whose shortcut is no longer in the folder. */
+  missing: string[];
+  /** Files in the folder that belong to no game. */
+  unused: string[];
+}
+
 export type TrackerEvent =
   | { type: "started"; gameId: number; at: number; detected: boolean }
   | { type: "ended"; gameId: number; startedAt: number; endedAt: number }

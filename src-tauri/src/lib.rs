@@ -1,3 +1,4 @@
+mod backups;
 mod commands;
 mod state;
 mod tracker;
@@ -16,6 +17,7 @@ pub fn run() {
             shrink_stored_art(state.covers_dir());
             app.manage(state);
             tracker::spawn(app.handle().clone());
+            backups::spawn(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -73,6 +75,13 @@ pub fn run() {
             commands::get_settings,
             commands::save_keys,
             commands::open_data_folder,
+            backups::list_backups,
+            backups::create_backup,
+            backups::restore_backup,
+            backups::startup_problem,
+            backups::reopen_library,
+            backups::get_prefs,
+            backups::set_pref,
             updates::check_update,
             updates::install_update,
         ])

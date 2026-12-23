@@ -9,6 +9,7 @@
   import { boardAuraOn, setBoardAura } from "$lib/aura";
   import { i18n, setLang, t } from "$lib/i18n.svelte";
   import GameFolders from "./GameFolders.svelte";
+  import Backups from "./Backups.svelte";
   import Icon from "./Icon.svelte";
 
   let settings = $state<Settings | null>(null);
@@ -139,6 +140,18 @@
   }
   let syncLaunchers = $state(syncLaunchersOnStart());
   let tidy = $state(tidyDesktopShortcuts());
+  let autoArt = $state(autoUpdateArt());
+  let aura = $state(boardAuraOn());
+
+  /** The settings may have changed with a restored backup. */
+  function reread() {
+    channel = updateChannel();
+    autoCheck = autoCheckUpdates();
+    syncLaunchers = syncLaunchersOnStart();
+    tidy = tidyDesktopShortcuts();
+    autoArt = autoUpdateArt();
+    aura = boardAuraOn();
+  }
   let tidying = $state(false);
 
   async function changeTidy() {
@@ -182,7 +195,7 @@
       </label>
     </div>
     <label class="check">
-      <input type="checkbox" checked={autoUpdateArt()} onchange={(e) => setAutoUpdateArt(e.currentTarget.checked)} />
+      <input type="checkbox" bind:checked={autoArt} onchange={() => setAutoUpdateArt(autoArt)} />
       <span>{t("Neue Cover aus den Stores automatisch übernehmen")}</span>
     </label>
     <p class="muted small">
@@ -226,7 +239,7 @@
   <section class="panel">
     <h2>{t("Boards")}</h2>
     <label class="check">
-      <input type="checkbox" checked={boardAuraOn()} onchange={(e) => setBoardAura(e.currentTarget.checked)} />
+      <input type="checkbox" bind:checked={aura} onchange={() => setBoardAura(aura)} />
       <span>{t("Felder in den Farben ihrer Cover einfärben")}</span>
     </label>
   </section>
@@ -253,6 +266,8 @@
   </section>
 
   <GameFolders />
+
+  <Backups onrestored={reread} />
 
   <section class="panel">
     <h2>{t("Speicherort")}</h2>

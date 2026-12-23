@@ -27,14 +27,14 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::state::AppState;
 
-type CmdResult<T> = Result<T, String>;
+pub type CmdResult<T> = Result<T, String>;
 
-fn err(e: impl std::fmt::Display) -> String {
+pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
 /// Runs blocking work (network, disk) off the main thread.
-async fn blocking<T: Send + 'static>(
+pub async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> CmdResult<T> + Send + 'static,
 ) -> CmdResult<T> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(err)?
@@ -428,7 +428,7 @@ pub async fn sync_launchers(app: AppHandle) -> CmdResult<SyncReport> {
 }
 
 /// Fetches covers, hero images and metadata for freshly imported games.
-fn enrich_games(app: AppHandle, ids: Vec<i64>) {
+pub fn enrich_games(app: AppHandle, ids: Vec<i64>) {
     let state = app.state::<AppState>();
     for id in ids {
         let Ok(game) = state.lib.lock().unwrap().game(id) else {

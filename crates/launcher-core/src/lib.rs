@@ -5,6 +5,7 @@
 //! sit behind `cfg(windows)`.
 
 pub mod artwork;
+pub mod backup;
 pub mod boards;
 pub mod bookmarks;
 pub mod connectors;

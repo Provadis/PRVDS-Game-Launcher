@@ -1,22 +1,15 @@
 import { api } from "./api";
+import { readPref, writePref } from "./prefs";
 
 const HOUR = 3_600_000;
 
 /** Whether covers follow the stores (default on). */
 export function autoUpdateArt(): boolean {
-  try {
-    return localStorage.getItem("autoUpdateArt") !== "false";
-  } catch {
-    return true;
-  }
+  return readPref("autoUpdateArt") !== "false";
 }
 
 export function setAutoUpdateArt(on: boolean) {
-  try {
-    localStorage.setItem("autoUpdateArt", String(on));
-  } catch {
-    // Storage unavailable: the choice lasts for this session only.
-  }
+  writePref("autoUpdateArt", String(on));
 }
 
 /** Looks for new covers in the background, if turned on. */

@@ -1,22 +1,14 @@
+import { readPref, writePref } from "./prefs";
 import { app } from "./state.svelte";
 
 /** The board shown at start instead of the library, if any. */
 export function homeBoardId(): number | null {
-  try {
-    const v = Number(localStorage.getItem("homeBoard"));
-    return Number.isInteger(v) && v > 0 ? v : null;
-  } catch {
-    return null;
-  }
+  const v = Number(readPref("homeBoard"));
+  return Number.isInteger(v) && v > 0 ? v : null;
 }
 
 export function setHomeBoard(id: number | null) {
-  try {
-    if (id === null) localStorage.removeItem("homeBoard");
-    else localStorage.setItem("homeBoard", String(id));
-  } catch {
-    // Storage unavailable: the choice lasts for this session only.
-  }
+  writePref("homeBoard", id === null ? null : String(id));
 }
 
 /** Opens the start board, if one is set and still exists. */
