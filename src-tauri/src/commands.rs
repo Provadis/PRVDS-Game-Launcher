@@ -10,6 +10,7 @@ use launcher_core::boards::Board;
 use launcher_core::bookmarks::{
     self, Bookmark, BookmarkInput, BookmarkKind, LAUNCH_DELAY, LaunchSteps, run_launch,
 };
+use launcher_core::bulk::{BulkResult, BulkStep};
 use launcher_core::connectors::{self, CONNECTOR_PLATFORMS, InstalledGame};
 use launcher_core::desktop_icons::{self, IconPosition};
 use launcher_core::folders::{GameFolder, scan_folder};
@@ -532,6 +533,12 @@ pub fn update_game(state: State<AppState>, id: i64, patch: GamePatch) -> CmdResu
         .unwrap()
         .update_game(id, &patch)
         .map_err(err)
+}
+
+/// Changes many games at once: all of them or, if something fails, none.
+#[tauri::command]
+pub fn bulk_edit(state: State<AppState>, steps: Vec<BulkStep>) -> CmdResult<BulkResult> {
+    state.lib.lock().unwrap().bulk_edit(&steps).map_err(err)
 }
 
 /// Progress of a launch with bookmarks, for the countdown in the UI.

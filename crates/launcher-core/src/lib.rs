@@ -8,6 +8,7 @@ pub mod artwork;
 pub mod backup;
 pub mod boards;
 pub mod bookmarks;
+pub mod bulk;
 pub mod connectors;
 pub mod covers;
 pub mod desktop_icons;

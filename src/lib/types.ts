@@ -108,6 +108,24 @@ export type GamePatch = Partial<{
   notes: string;
 }>;
 
+export type BulkAction =
+  | { type: "addTag" | "removeTag"; tag: string }
+  | { type: "addToCollection" | "removeFromCollection"; collectionId: number }
+  | { type: "favorite" | "hidden"; on: boolean }
+  | { type: "status"; status: Status };
+
+/** One change to some games. */
+export interface BulkStep {
+  ids: number[];
+  action: BulkAction;
+}
+
+export interface BulkResult {
+  games: Game[];
+  /** Steps that bring back the state before; empty if nothing changed. */
+  undo: BulkStep[];
+}
+
 export interface Collection {
   id: number;
   name: string;

@@ -4,12 +4,14 @@
   import { formatPlaytime, relativeDay } from "$lib/format";
   import { platformLabel, type Game } from "$lib/types";
   import Cover from "./Cover.svelte";
+  import { dragGames, selection } from "$lib/selection.svelte";
+  import SelectBox from "./SelectBox.svelte";
   import StatusIcon from "./StatusIcon.svelte";
 
   let { games }: { games: Game[] } = $props();
 </script>
 
-<table>
+<table class:selecting={selection.active}>
   <thead>
     <tr>
       <th class="c-name" colspan="2">{t("Name")}</th>
@@ -23,10 +25,15 @@
   </thead>
   <tbody>
     {#each games as g (g.id)}
-      <tr onclick={() => (app.openGame(g.id))}>
-        <td class="thumb"><Cover game={g} showBadge={false} radius={6} /></td>
+      <tr
+        class="selectable"
+        class:selected={selection.ids.has(g.id)}
+        draggable="true"
+        ondragstart={(e) => dragGames(e, g)}
+        onclick={(e) => selection.click(e, g.id)}>
+        <td class="thumb"><Cover game={g} showBadge={false} radius={6} /><span class="select"><SelectBox game={g} /></span></td>
         <td class="c-name">
-          <button class="link" onclick={(e) => { e.stopPropagation(); app.openGame(g.id); }}>
+          <button class="link" aria-pressed={selection.active ? selection.ids.has(g.id) : undefined} onclick={(e) => { e.stopPropagation(); selection.click(e, g.id); }}>
             {#if g.favorite}<span class="fav" aria-label={t("Favorit")}>★</span>{/if}{g.name}
           </button>
           <StatusIcon status={g.status} />
@@ -38,7 +45,7 @@
         <td class:running={app.running.includes(g.id)}>{app.running.includes(g.id) ? t("Läuft gerade") : relativeDay(g.lastPlayed)}</td>
         <td class="num">{g.playCount}</td>
         <td class="act">
-          <button class="btn primary" onclick={(e) => { e.stopPropagation(); app.launch(g.id); }}>{t("Spielen")}</button>
+          <button class="btn primary" onclick={(e) => { e.stopPropagation(); app.launch(g.id); }} disabled={selection.active}>{t("Spielen")}</button>
         </td>
       </tr>
     {/each}
@@ -72,7 +79,21 @@
   tbody tr:hover {
     background: var(--surface);
   }
+  .selecting {
+    user-select: none;
+  }
+  tr.selected,
+  tr.selected:hover {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .select {
+    position: absolute;
+    left: 19px;
+    top: 50%;
+    transform: translateY(-50%);
+  }
   .thumb {
+    position: relative;
     width: 52px;
     padding-right: 0;
   }

@@ -49,6 +49,7 @@ pub fn run() {
             commands::query_games,
             commands::get_game,
             commands::update_game,
+            commands::bulk_edit,
             commands::launch_game,
             commands::cancel_launch,
             commands::save_bookmark,

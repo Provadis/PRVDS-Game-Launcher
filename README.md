@@ -57,6 +57,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | 🖼️ **Cover und Infos** | Offizielle Store-Bilder von Steam und Epic, dazu optional IGDB und SteamGridDB. Eigene Bilder gehen per Klick oder Drag & Drop. |
 | 📁 **Sammlungen und Ansichten** | Sammlungen per Drag & Drop, gespeicherte Ansichten mit Filter, Sortierung und Layout. |
 | 🌍 **Deutsch und Englisch** | Umschaltbar in den Einstellungen. Beim ersten Start gilt die Windows-Sprache. |
+| ☑️ **Mehrere Spiele bearbeiten** | Mit Strg+Klick, Umschalt+Klick oder „Auswählen“ markieren und zusammen taggen, in Sammlungen legen, verstecken oder den Status setzen, mit „Rückgängig“. |
 | 📝 **Status und Notizen** | „Will ich spielen“, „Spiele ich gerade“, „Durchgespielt“ oder „Abgebrochen“, dazu Notizen, die auch die Suche findet. Board-Felder können sich nach Status selbst füllen. |
 | 📌 **Tray** | Läuft nach dem Schließen neben der Uhr weiter und zählt die Spielzeit, auf Wunsch startet er mit Windows. |
 | 💾 **Sicherungen** | Sichert die Bibliothek einmal am Tag und vor jedem Datenbank-Umbau, mit „Wiederherstellen“ in den Einstellungen. |
@@ -110,7 +111,10 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | <kbd>↑</kbd> <kbd>↓</kbd> | Im Schnellstart ein Spiel auswählen |
 | <kbd>Enter</kbd> | Ausgewähltes Spiel starten |
 | <kbd>Strg</kbd> + <kbd>Enter</kbd> | Details des ausgewählten Spiels öffnen |
-| <kbd>Esc</kbd> | Schnellstart, Dialog oder Board-Bearbeitung schließen |
+| <kbd>Strg</kbd> + Klick | Spiel in der Bibliothek markieren |
+| <kbd>Umschalt</kbd> + Klick | Alle Spiele dazwischen markieren |
+| <kbd>Strg</kbd> + <kbd>A</kbd> | Alle sichtbaren Spiele markieren |
+| <kbd>Esc</kbd> | Auswahl aufheben, Schnellstart, Dialog oder Board-Bearbeitung schließen |
 
 ## 🖼️ Cover und Infos
 

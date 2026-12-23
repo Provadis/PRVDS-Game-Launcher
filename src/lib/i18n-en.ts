@@ -421,6 +421,28 @@ export const en: Record<string, string> = {
     "When you close the window, the launcher stays in the tray next to the clock, so it keeps counting your playtime. You can change this in the settings.",
   "Ganz beenden": "Quit completely",
 
+  // Editing several games
+  "{name} auswählen": "Select {name}",
+  "Ausgewählte Spiele bearbeiten": "Edit selected games",
+  "1 ausgewählt": "1 selected",
+  "{n} ausgewählt": "{n} selected",
+  "Auswahl aufheben": "Clear selection",
+  "Tag hinzufügen": "Add tag",
+  "Tags entfernen": "Remove tags",
+  "Kein Favorit": "Not a favourite",
+  "Rückgängig": "Undo",
+  "Das war schon bei allen so": "Nothing to change, they all were like that",
+  "Tag „{tag}“ bei {n} Spielen hinzugefügt": "Tag “{tag}” added to {n} games",
+  "Tag „{tag}“ bei {n} Spielen entfernt": "Tag “{tag}” removed from {n} games",
+  "{n} Spiele zu „{name}“ hinzugefügt": "{n} games added to “{name}”",
+  "{n} Spiele aus „{name}“ entfernt": "{n} games removed from “{name}”",
+  "{n} Spiele sind jetzt Favoriten": "{n} games are favourites now",
+  "{n} Spiele sind keine Favoriten mehr": "{n} games are no longer favourites",
+  "{n} Spiele versteckt": "{n} games hidden",
+  "{n} Spiele wieder sichtbar": "{n} games visible again",
+  "Status von {n} Spielen: {name}": "Status of {n} games: {name}",
+  "Noch keine Sammlungen": "No collections yet",
+
   // Status and notes
   "Status": "Status",
   "Status und Notizen": "Status and notes",

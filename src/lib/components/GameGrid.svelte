@@ -4,6 +4,8 @@
   import { formatPlaytime, relativeDay } from "$lib/format";
   import type { Game } from "$lib/types";
   import Cover from "./Cover.svelte";
+  import { dragGames, selection } from "$lib/selection.svelte";
+  import SelectBox from "./SelectBox.svelte";
   import StatusIcon from "./StatusIcon.svelte";
 
   let { games, size = 200 }: { games: Game[]; size?: number } = $props();
@@ -16,20 +18,23 @@
   }
 </script>
 
-<ul class="grid" style="--size: {size}px">
+<ul class="grid" class:selecting={selection.active} style="--size: {size}px">
   {#each games as g (g.id)}
     <li
-      class="card"
+      class="card selectable"
+      class:selected={selection.ids.has(g.id)}
       class:uninstalled={!g.installed}
       draggable="true"
-      ondragstart={(e) => {
-        e.dataTransfer?.setData("application/x-game-id", String(g.id));
-        e.dataTransfer?.setData("text/plain", g.name);
-      }}>
-      <button class="cover-btn" onclick={() => (app.openGame(g.id))} aria-label={t("{name} öffnen", { name: g.name })}>
+      ondragstart={(e) => dragGames(e, g)}>
+      <button
+        class="cover-btn"
+        onclick={(e) => selection.click(e, g.id)}
+        aria-pressed={selection.active ? selection.ids.has(g.id) : undefined}
+        aria-label={selection.active ? t("{name} auswählen", { name: g.name }) : t("{name} öffnen", { name: g.name })}>
         <Cover game={g} />
         <span class="status"><StatusIcon status={g.status} /></span>
       </button>
+      <span class="select"><SelectBox game={g} /></span>
       <button class="play" onclick={() => app.launch(g.id)} aria-label={t("{name} spielen", { name: g.name })} title={t("Spielen")}>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
       </button>
@@ -97,6 +102,25 @@
   .play:focus-visible {
     opacity: 1;
     transform: translateY(-4px);
+  }
+  .select {
+    position: absolute;
+    left: 12px;
+    top: calc(100% - 100px);
+    transition: transform 0.18s;
+  }
+  .card:hover .select {
+    transform: translateY(-4px);
+  }
+  .selecting {
+    user-select: none;
+  }
+  .selecting .play {
+    display: none;
+  }
+  .selected .cover-btn {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
   }
   .info {
     display: flex;

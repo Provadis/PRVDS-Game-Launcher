@@ -1,10 +1,11 @@
 <script lang="ts">
   import { t } from "$lib/i18n.svelte";
   import { app } from "$lib/state.svelte";
+  import { selection } from "$lib/selection.svelte";
   import Icon from "./Icon.svelte";
 </script>
 
-<div class="toasts" role="status" aria-live="polite">
+<div class="toasts" class:raised={selection.active} role="status" aria-live="polite">
   {#each app.toasts as toast (toast.id)}
     <div class="toast" class:error={toast.kind === "error"}>
       <span>{toast.text}</span>
@@ -31,6 +32,10 @@
     gap: 10px;
     z-index: 100;
     max-width: 480px;
+  }
+  /* Above the bar for marked games. */
+  .raised {
+    bottom: 108px;
   }
   .toast {
     display: flex;
