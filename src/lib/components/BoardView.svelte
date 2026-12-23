@@ -48,8 +48,22 @@
   const fieldW = (f: BoardField) => Math.min(colsW(f.cols), mainW ? maxW(f.x) : Infinity);
   /** Whether the field's games are wider than the field. */
   const scrolls = (f: BoardField) => colsW(gridCols(f)) > fieldW(f);
-  const fieldH = (f: BoardField) =>
-    toStep(HEAD + f.rows * CH + (f.rows - 1) * GAP + 2 * PAD + (scrolls(f) ? SCROLLBAR : 0));
+  /** Height of its rows with covers in their own shape. */
+  const coversH = (f: BoardField) => f.rows * CH + (f.rows - 1) * GAP;
+  /** The least room below the covers. */
+  const minFoot = (f: BoardField) => 2 * PAD + (scrolls(f) ? SCROLLBAR : 0);
+  const naturalH = (f: BoardField) => toStep(HEAD + coversH(f) + minFoot(f));
+  const fieldH = (f: BoardField) => Math.max(naturalH(f), (f.height ?? 0) * STEP);
+  const bottom = (f: BoardField) => f.y * STEP + fieldH(f);
+  const stretched = (f: BoardField) => fieldH(f) > naturalH(f);
+  /** Height of a slot. A field pulled to the edge of another one shares its
+   * extra height among its rows, so that the covers end level as well. */
+  function slotH(f: BoardField) {
+    if (!stretched(f)) return CH;
+    const mate = shown?.fields.find((o) => o.id !== f.id && !stretched(o) && bottom(o) === bottom(f));
+    const foot = Math.max(minFoot(f), mate ? naturalH(mate) - HEAD - coversH(mate) : 0);
+    return Math.max(CH, (fieldH(f) - HEAD - foot - (f.rows - 1) * GAP) / f.rows);
+  }
 
   // ---- fields that fill themselves ----------------------------------------------
 
@@ -143,6 +157,15 @@
   }
   /** The field being moved or resized, and whether it sits on another one. */
   let dragging = $state<{ id: string; blocked: boolean } | null>(null);
+  /** The common lower edge while a field is pulled level with others. */
+  let level = $derived.by(() => {
+    const f = draft?.fields.find((f) => f.id === dragging?.id);
+    if (!draft || !f || !dragging || dragging.blocked || !stretched(f)) return null;
+    const row = draft.fields.filter((o) => bottom(o) === bottom(f)).map((o) => rect(o));
+    if (row.length < 2) return null;
+    const left = Math.min(...row.map((r) => r.l));
+    return { left, top: bottom(f), width: Math.max(...row.map((r) => r.r)) - left };
+  });
 
   let filled = $derived(shown ? shown.fields.reduce((n, f) => n + placed(f).length, 0) : 0);
   let canvasW = $derived(
@@ -280,6 +303,28 @@
     unpick();
   }
 
+  type Height = { rows: number; height: number | null };
+
+  /** The height nearest to `wanted` px: that of whole rows, or one that ends
+   * level with a field beside it. `now` stays possible in any case. */
+  function snapHeight(f: BoardField, wanted: number, minRows: number, now: Height): Height {
+    const px = (h: Height) => fieldH({ ...f, ...h });
+    const whole: Height[] = [];
+    for (let rows = minRows; rows <= MAX_FIELD_ROWS; rows++) whole.push({ rows, height: null });
+    const own = rect(f);
+    const edges = (draft?.fields ?? []).flatMap((o): Height[] => {
+      const r = rect(o);
+      if (o.id === f.id || (r.l < own.r && own.l < r.r)) return [];
+      const height = r.b / STEP - f.y;
+      const under = whole.findLast((h) => px(h) < height * STEP);
+      // Covers get at most half as high again.
+      if (!under || (height * STEP - px(under)) / under.rows > CH / 2) return [];
+      return [{ rows: under.rows, height }];
+    });
+    const off = (h: Height) => Math.abs(px(h) - wanted);
+    return [now, ...whole, ...edges].reduce((a, b) => (off(b) < off(a) ? b : a));
+  }
+
   /** Drag a field by its handle (move) or its corner (resize), snapping to
    * the grid. It may pass over other fields; it glows red while it would
    * overlap one, and snaps back if let go there. */
@@ -288,7 +333,7 @@
     e.preventDefault();
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
-    const start = { px: e.clientX, py: e.clientY, x: f.x, y: f.y, cols: f.cols, rows: f.rows };
+    const start = { px: e.clientX, py: e.clientY, x: f.x, y: f.y, cols: f.cols, rows: f.rows, height: f.height ?? null, h: fieldH(f) };
     // Shrinking never cuts off a placed game.
     const minCols = Math.max(1, ...f.slots.map((s) => s.col + span(s.size).cols));
     const minRows = Math.max(1, ...f.slots.map((s) => s.row + span(s.size).rows));
@@ -301,7 +346,7 @@
         f.y = Math.max(0, start.y + Math.round(dy / STEP));
       } else {
         f.cols = Math.min(MAX_FIELD_COLS, Math.max(minCols, start.cols + Math.round(dx / (CW + GAP))));
-        f.rows = Math.min(MAX_FIELD_ROWS, Math.max(minRows, start.rows + Math.round(dy / (CH + GAP))));
+        Object.assign(f, snapHeight(f, start.h + dy, minRows, { rows: start.rows, height: start.height }));
       }
       dragging = { id: f.id, blocked: touching(f).length > 0 };
     };
@@ -311,6 +356,7 @@
         f.y = start.y;
         f.cols = start.cols;
         f.rows = start.rows;
+        f.height = start.height;
       }
       dragging = null;
       el.removeEventListener("pointermove", move);
@@ -579,7 +625,7 @@
         </div>
       {/if}
 
-      <div class="canvas" class:editing style="width: {canvasW}px; height: {canvasH}px; --cw: {CW}px; --ch: {CH}px; --gap: {GAP}px; --pad: {PAD}px; --head: {HEAD}px; --step: {STEP}px">
+      <div class="canvas" class:editing style="width: {canvasW}px; height: {canvasH}px; --cw: {CW}px; --gap: {GAP}px; --pad: {PAD}px; --head: {HEAD}px; --step: {STEP}px">
         {#each shown.fields as f (f.id)}
           <section
             class="field {f.style ?? "standard"}"
@@ -622,7 +668,7 @@
                   onclose={() => (listing = null)} />
               {/if}
             {/if}
-            <div class="slots" class:scrolls={scrolls(f)} use:sideScroll style="grid-template-columns: repeat({gridCols(f)}, var(--cw)); grid-template-rows: repeat({f.rows}, var(--ch))">
+            <div class="slots" class:scrolls={scrolls(f)} use:sideScroll style="grid-template-columns: repeat({gridCols(f)}, var(--cw)); grid-template-rows: repeat({f.rows}, {slotH(f)}px)">
               {#each cells(f) as { col, row, size, games } (`${col}:${row}`)}
                 {@const sp = span(size)}
                 {@const key = `${f.id}:${col}:${row}`}
@@ -651,7 +697,7 @@
                       {#key g.id}
                         <!-- The old game stays below until the new one covers it. -->
                         <span class="layer" class:dim={!g.installed} in:fade={{ duration: soft ? 600 : 0 }} out:fade={{ delay: soft ? 300 : 0, duration: soft ? 400 : 0 }}>
-                          <Cover game={g} showBadge={false} radius={large ? 14 : 10} fill={large} wide={size === "banner"} title={!large} />
+                          <Cover game={g} showBadge={false} radius={large ? 14 : 10} fill wide={size === "banner"} title={!large} />
                           {#if large || !editing}
                             <span class="caption {size}"><span class="cname">{g.name}</span><span class="cline">{!g.installed ? t("Nicht installiert") : large ? playedLine(g) : playtimeOf(g)}</span></span>
                           {/if}
@@ -738,6 +784,9 @@
             {/if}
           </section>
         {/each}
+        {#if level}
+          <div class="level" style="left: {level.left}px; top: {level.top - 1}px; width: {level.width}px"></div>
+        {/if}
       </div>
     </main>
 
@@ -963,6 +1012,13 @@
     box-shadow:
       0 0 0 4px rgb(239 68 68 / 0.25),
       0 0 28px rgb(239 68 68 / 0.45);
+  }
+  .level {
+    position: absolute;
+    z-index: 6;
+    height: 0;
+    border-top: 2px solid var(--accent);
+    pointer-events: none;
   }
   .field header {
     height: var(--head);

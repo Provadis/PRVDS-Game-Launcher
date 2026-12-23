@@ -13,6 +13,8 @@ use crate::model::Status;
 /// Wider fields than the window scroll sideways.
 pub const MAX_FIELD_COLS: u32 = 60;
 pub const MAX_FIELD_ROWS: u32 = 8;
+/// Highest field, in grid steps: the most rows with covers half as high again.
+pub const MAX_FIELD_HEIGHT: u32 = 120;
 /// How far a field may sit from the board origin, in grid steps.
 pub const MAX_BOARD_CELL: u32 = 400;
 
@@ -110,6 +112,9 @@ pub struct BoardField {
     /// Size in cover slots.
     pub cols: u32,
     pub rows: u32,
+    /// Height in grid steps if it is more than the rows need, so that the
+    /// field ends level with another one.
+    pub height: Option<u32>,
     pub slots: Vec<BoardSlot>,
     /// Set: the field shows this collection's games by itself, in place of
     /// hand-placed slots.
@@ -149,6 +154,7 @@ impl Default for BoardField {
             y: 0,
             cols: 4,
             rows: 1,
+            height: None,
             slots: Vec::new(),
             collection_id: None,
             status: None,
@@ -254,6 +260,7 @@ pub fn normalize_fields(
             f.title = f.title.trim().to_string();
             f.cols = f.cols.clamp(1, MAX_FIELD_COLS);
             f.rows = f.rows.clamp(1, MAX_FIELD_ROWS);
+            f.height = f.height.filter(|h| (1..=MAX_FIELD_HEIGHT).contains(h));
             f.x = f.x.min(MAX_BOARD_CELL);
             f.y = f.y.min(MAX_BOARD_CELL);
             if f.id.trim().is_empty() || !ids.insert(f.id.clone()) {
@@ -407,6 +414,17 @@ mod tests {
             sizes,
             [TileSize::Normal, TileSize::Normal, TileSize::Banner]
         );
+    }
+
+    #[test]
+    fn field_height_is_optional_and_bounded() {
+        let json = r#"[{"id":"a"},{"id":"b","height":43},{"id":"c","height":5000}]"#;
+        let fields: Vec<BoardField> = serde_json::from_str(json).unwrap();
+        let heights: Vec<_> = normalize_fields(fields, |_| true)
+            .iter()
+            .map(|f| f.height)
+            .collect();
+        assert_eq!(heights, [None, Some(43), None]);
     }
 
     #[test]
