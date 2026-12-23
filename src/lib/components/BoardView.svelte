@@ -10,6 +10,7 @@
   import { auraOf, boardAuraOn, fieldWash, rgba, vivid } from "$lib/aura";
   import { UndoSteps } from "$lib/undo.svelte";
   import { area, dropSpot, gamesOf, group, release, resizeIn, replaceAt, span, swapInto } from "$lib/tiles";
+  import { ARRANGE, arrange, guides, snapMove, type Arrange, type Line } from "$lib/align";
   import BackgroundPicker from "./BackgroundPicker.svelte";
   import BoardBackdrop from "./BoardBackdrop.svelte";
   import GameBackdrop from "./GameBackdrop.svelte";
@@ -40,16 +41,34 @@
   // sideways inside the field.
   let mainW = $state(0);
   const MAIN_PAD = 48;
-  function maxW(x: number) {
-    const avail = Math.floor((mainW - 2 * MAIN_PAD - x * STEP) / STEP) * STEP;
+  function maxW(left: number) {
+    const avail = Math.floor((mainW - 2 * MAIN_PAD - left) / STEP) * STEP;
     return Math.max(colsW(1), avail);
   }
-  /** Shown width of a field at position `x`. */
-  const fieldW = (f: BoardField) => Math.min(colsW(f.cols), mainW ? maxW(f.x) : Infinity);
+  const left = (f: BoardField) => f.x * STEP + (f.dx ?? 0);
+  const top = (f: BoardField) => f.y * STEP + (f.dy ?? 0);
+  /** A place in px as a field stores it. */
+  const place = (l: number, t: number) => ({ x: Math.floor(l / STEP), dx: l % STEP, y: Math.floor(t / STEP), dy: t % STEP });
+  /** Shown width of a field where it is. */
+  const fieldW = (f: BoardField) => Math.min(colsW(f.cols), mainW ? maxW(left(f)) : Infinity);
   /** Whether the field's games are wider than the field. */
   const scrolls = (f: BoardField) => colsW(gridCols(f)) > fieldW(f);
-  const fieldH = (f: BoardField) =>
-    toStep(HEAD + f.rows * CH + (f.rows - 1) * GAP + 2 * PAD + (scrolls(f) ? SCROLLBAR : 0));
+  /** Height of its rows with covers in their own shape. */
+  const coversH = (f: BoardField) => f.rows * CH + (f.rows - 1) * GAP;
+  /** The least room below the covers. */
+  const minFoot = (f: BoardField) => 2 * PAD + (scrolls(f) ? SCROLLBAR : 0);
+  const naturalH = (f: BoardField) => toStep(HEAD + coversH(f) + minFoot(f));
+  const fieldH = (f: BoardField) => Math.max(naturalH(f), f.height ?? 0);
+  const bottom = (f: BoardField) => top(f) + fieldH(f);
+  const stretched = (f: BoardField) => fieldH(f) > naturalH(f);
+  /** Height of a slot. A field pulled to the edge of another one shares its
+   * extra height among its rows, so that the covers end level as well. */
+  function slotH(f: BoardField) {
+    if (!stretched(f)) return CH;
+    const mate = shown?.fields.find((o) => o.id !== f.id && !stretched(o) && bottom(o) === bottom(f));
+    const foot = Math.max(minFoot(f), mate ? naturalH(mate) - HEAD - coversH(mate) : 0);
+    return Math.max(CH, (fieldH(f) - HEAD - foot - (f.rows - 1) * GAP) / f.rows);
+  }
 
   // ---- fields that fill themselves ----------------------------------------------
 
@@ -142,14 +161,24 @@
     return fieldWash(f.cols, coloursOf(f).map((c) => ({ ...c, rgb: vivid(c.rgb) })), 1);
   }
   /** The field being moved or resized, and whether it sits on another one. */
-  let dragging = $state<{ id: string; blocked: boolean } | null>(null);
+  let dragging = $state<{ id: string; mode: "move" | "resize"; blocked: boolean } | null>(null);
+  /** What the dragged field is level with. */
+  let lines = $derived.by((): Line[] => {
+    const f = draft?.fields.find((f) => f.id === dragging?.id);
+    if (!draft || !f || !dragging || dragging.blocked) return [];
+    if (dragging.mode === "move") return guides(rect(f), draft.fields.filter((o) => o !== f).map((o) => rect(o)));
+    const row = draft.fields.filter((o) => bottom(o) === bottom(f)).map((o) => rect(o));
+    if (row.length < 2 || !stretched(f)) return [];
+    const l = Math.min(...row.map((r) => r.l));
+    return [{ l, t: bottom(f), w: Math.max(...row.map((r) => r.r)) - l, h: 0 }];
+  });
 
   let filled = $derived(shown ? shown.fields.reduce((n, f) => n + placed(f).length, 0) : 0);
   let canvasW = $derived(
-    shown ? Math.max(0, ...shown.fields.map((f) => f.x * STEP + fieldW(f))) + (editing ? 240 : 0) : 0,
+    shown ? Math.max(0, ...shown.fields.map((f) => left(f) + fieldW(f))) + (editing ? 240 : 0) : 0,
   );
   let canvasH = $derived(
-    shown ? Math.max(0, ...shown.fields.map((f) => f.y * STEP + fieldH(f))) + (editing ? 320 : 0) : 0,
+    shown ? Math.max(0, ...shown.fields.map(bottom)) + (editing ? 320 : 0) : 0,
   );
   let pool = $derived(
     app.games
@@ -197,7 +226,7 @@
       undo();
     }
     if (e.key !== "Escape") return;
-    if (picked) unpick();
+    if (picked || marked.length) unpick();
     else endEdit();
   }
 
@@ -220,15 +249,15 @@
 
   // ---- fields --------------------------------------------------------------
 
-  function rect(f: BoardField, x = f.x, y = f.y, cols = f.cols, rows = f.rows) {
-    const g = { ...f, x, y, cols, rows };
-    return { l: x * STEP, t: y * STEP, r: x * STEP + fieldW(g), b: y * STEP + fieldH(g) };
+  function rect(f: BoardField, cols = f.cols, rows = f.rows) {
+    const g = { ...f, cols, rows };
+    return { l: left(g), t: top(g), r: left(g) + fieldW(g), b: bottom(g) };
   }
 
   /** The fields that `f` would touch in this place and size. */
-  function touching(f: BoardField, cols = f.cols, rows = f.rows) {
-    const a = rect(f, f.x, f.y, cols, rows);
-    return (draft?.fields ?? []).filter((o) => {
+  function touching(f: BoardField, cols = f.cols, rows = f.rows, among = draft?.fields ?? []) {
+    const a = rect(f, cols, rows);
+    return among.filter((o) => {
       if (o.id === f.id) return false;
       const b = rect(o);
       // Keep at least one grid step between fields.
@@ -240,6 +269,7 @@
   function makeRoom(f: BoardField) {
     for (const o of touching(f)) {
       o.y = Math.ceil(rect(f).b / STEP) + 1;
+      o.dy = 0;
       makeRoom(o);
     }
   }
@@ -280,37 +310,98 @@
     unpick();
   }
 
+  type Height = { rows: number; height: number | null };
+
+  /** The height nearest to `wanted` px: that of whole rows, or one that ends
+   * level with a field beside it. `now` stays possible in any case. */
+  function snapHeight(f: BoardField, wanted: number, minRows: number, now: Height): Height {
+    const px = (h: Height) => fieldH({ ...f, ...h });
+    const whole: Height[] = [];
+    for (let rows = minRows; rows <= MAX_FIELD_ROWS; rows++) whole.push({ rows, height: null });
+    const own = rect(f);
+    const edges = (draft?.fields ?? []).flatMap((o): Height[] => {
+      const r = rect(o);
+      if (o.id === f.id || (r.l < own.r && own.l < r.r)) return [];
+      const height = r.b - top(f);
+      const under = whole.findLast((h) => px(h) < height);
+      // Covers get at most half as high again.
+      if (!under || (height - px(under)) / under.rows > CH / 2) return [];
+      return [{ rows: under.rows, height }];
+    });
+    const off = (h: Height) => Math.abs(px(h) - wanted);
+    return [now, ...whole, ...edges].reduce((a, b) => (off(b) < off(a) ? b : a));
+  }
+
+  // ---- several fields at once --------------------------------------------------
+
+  /** The fields marked for aligning. */
+  let marked = $state<string[]>([]);
+  let markedFields = $derived(draft?.fields.filter((f) => marked.includes(f.id)) ?? []);
+  /** Whether the last press on a handle was a drag, not a click. */
+  let wasDrag = false;
+
+  function mark(f: BoardField) {
+    if (wasDrag) {
+      wasDrag = false;
+      return;
+    }
+    const next = marked.includes(f.id) ? marked.filter((id) => id !== f.id) : [...marked, f.id];
+    unpick();
+    marked = next;
+  }
+
+  /** The marked fields in their new places; null if nothing would change or
+   * fields would touch. */
+  function arranged(how: Arrange): BoardField[] | null {
+    if (!draft || markedFields.length < (how.startsWith("spread") ? 3 : 2)) return null;
+    const to = arrange(markedFields.map((f) => rect(f)), how);
+    const moved = markedFields.map((f, i) => ({ ...f, ...place(to[i].l, to[i].t) }));
+    if (moved.every((f, i) => left(f) === left(markedFields[i]) && top(f) === top(markedFields[i]))) return null;
+    const all = draft.fields.map((f) => moved.find((m) => m.id === f.id) ?? f);
+    return moved.some((f) => touching(f, f.cols, f.rows, all).length) ? null : moved;
+  }
+
+  function align(how: Arrange) {
+    for (const { id, x, dx, y, dy } of arranged(how) ?? []) Object.assign(draft?.fields.find((f) => f.id === id) ?? {}, { x, dx, y, dy });
+  }
+
   /** Drag a field by its handle (move) or its corner (resize), snapping to
-   * the grid. It may pass over other fields; it glows red while it would
+   * other fields and the grid. It may pass over other fields; it glows red while it would
    * overlap one, and snaps back if let go there. */
   function startDrag(e: PointerEvent, f: BoardField, mode: "move" | "resize") {
     if (!draft || e.button !== 0) return;
     e.preventDefault();
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
-    const start = { px: e.clientX, py: e.clientY, x: f.x, y: f.y, cols: f.cols, rows: f.rows };
+    const start = { px: e.clientX, py: e.clientY, at: rect(f), cols: f.cols, rows: f.rows, height: f.height ?? null };
     // Shrinking never cuts off a placed game.
     const minCols = Math.max(1, ...f.slots.map((s) => s.col + span(s.size).cols));
     const minRows = Math.max(1, ...f.slots.map((s) => s.row + span(s.size).rows));
-    dragging = { id: f.id, blocked: false };
+    wasDrag = false;
+    dragging = { id: f.id, mode, blocked: false };
     const move = (ev: PointerEvent) => {
       const dx = ev.clientX - start.px;
       const dy = ev.clientY - start.py;
       if (mode === "move") {
-        f.x = Math.max(0, start.x + Math.round(dx / STEP));
-        f.y = Math.max(0, start.y + Math.round(dy / STEP));
+        // A click does not move it.
+        if (!wasDrag && Math.hypot(dx, dy) < 4) return;
+        wasDrag = true;
+        const { l, t, r, b } = start.at;
+        const others = (draft?.fields ?? []).filter((o) => o.id !== f.id).map((o) => rect(o));
+        const to = snapMove({ l: l + dx, t: t + dy, r: r + dx, b: b + dy }, others, STEP);
+        Object.assign(f, place(to.l, to.t));
       } else {
         f.cols = Math.min(MAX_FIELD_COLS, Math.max(minCols, start.cols + Math.round(dx / (CW + GAP))));
-        f.rows = Math.min(MAX_FIELD_ROWS, Math.max(minRows, start.rows + Math.round(dy / (CH + GAP))));
+        Object.assign(f, snapHeight(f, start.at.b - start.at.t + dy, minRows, { rows: start.rows, height: start.height }));
       }
-      dragging = { id: f.id, blocked: touching(f).length > 0 };
+      dragging = { id: f.id, mode, blocked: touching(f).length > 0 };
     };
     const up = () => {
       if (dragging?.blocked) {
-        f.x = start.x;
-        f.y = start.y;
+        Object.assign(f, place(start.at.l, start.at.t));
         f.cols = start.cols;
         f.rows = start.rows;
+        f.height = start.height;
       }
       dragging = null;
       el.removeEventListener("pointermove", move);
@@ -394,7 +485,7 @@
 
   /** Tries sizes a field may grow to, starting with those that disturb least. */
   function growing<T>(f: BoardField, attempt: (fits: (cols: number, rows: number) => boolean) => T | null): T | null {
-    const inWindow = (cols: number) => cols === f.cols || colsW(cols) <= maxW(f.x);
+    const inWindow = (cols: number) => cols === f.cols || colsW(cols) <= maxW(left(f));
     return (
       attempt((cols, rows) => inWindow(cols) && !touching(f, cols, rows).length) ??
       // Nothing free around it: other fields move down.
@@ -429,11 +520,13 @@
   function unpick() {
     picked = null;
     listing = null;
+    marked = [];
   }
 
   function pick(f: BoardField, at: string) {
     const now = picked?.field === f.id ? picked.at : [];
     const next = now.includes(at) ? now.filter((x) => x !== at) : [...now, at];
+    marked = [];
     picked = next.length ? { field: f.id, at: next } : null;
   }
 
@@ -569,7 +662,7 @@
       </div>
 
       {#if editing}
-        <p class="muted hint">{t("Spiele aus der Liste rechts in einen Platz ziehen, Felder am Griff verschieben und an der Ecke größer ziehen. Leere Plätze bleiben als Lücke.")} {t("Mehrere Spiele anklicken, um sie zu einem Switcher zusammenzufassen.")}</p>
+        <p class="muted hint">{t("Spiele aus der Liste rechts in einen Platz ziehen, Felder am Griff verschieben und an der Ecke größer ziehen. Leere Plätze bleiben als Lücke.")} {t("Mehrere Spiele anklicken, um sie zu einem Switcher zusammenzufassen.")} {t("Mehrere Felder am Griff anklicken, um sie auszurichten.")}</p>
       {/if}
 
       {#if !shown.fields.length && !editing}
@@ -579,17 +672,18 @@
         </div>
       {/if}
 
-      <div class="canvas" class:editing style="width: {canvasW}px; height: {canvasH}px; --cw: {CW}px; --ch: {CH}px; --gap: {GAP}px; --pad: {PAD}px; --head: {HEAD}px; --step: {STEP}px">
+      <div class="canvas" class:editing style="width: {canvasW}px; height: {canvasH}px; --cw: {CW}px; --gap: {GAP}px; --pad: {PAD}px; --head: {HEAD}px; --step: {STEP}px">
         {#each shown.fields as f (f.id)}
           <section
             class="field {f.style ?? "standard"}"
             class:styling={styling === f.id || listing?.field === f.id}
             class:dragging={dragging?.id === f.id}
+            class:chosen={marked.includes(f.id)}
             class:blocked={dragging?.id === f.id && dragging.blocked}
-            style="left: {f.x * STEP}px; top: {f.y * STEP}px; width: {fieldW(f)}px; height: {fieldH(f)}px{washOf(f) ? `; background-image: ${washOf(f)}` : ''}{borderOf(f) ? `; --edge: ${borderOf(f)}` : ''}" aria-label={f.title || t("Feld")}>
+            style="left: {left(f)}px; top: {top(f)}px; width: {fieldW(f)}px; height: {fieldH(f)}px{washOf(f) ? `; background-image: ${washOf(f)}` : ''}{borderOf(f) ? `; --edge: ${borderOf(f)}` : ''}" aria-label={f.title || t("Feld")}>
             <header>
               {#if editing}
-                <button class="handle" onpointerdown={(e) => startDrag(e, f, "move")} aria-label={t("Feld verschieben")} title={t("Verschieben")}>
+                <button class="handle" class:on={marked.includes(f.id)} aria-pressed={marked.includes(f.id)} onpointerdown={(e) => startDrag(e, f, "move")} onclick={() => mark(f)} aria-label={t("Feld verschieben oder auswählen")} title={t("Ziehen zum Verschieben, klicken zum Auswählen")}>
                   <Icon name="grip" size={18} />
                 </button>
                 <input class="title-input" bind:value={f.title} placeholder={t("Titel")} aria-label={t("Titel des Felds")} />
@@ -622,7 +716,7 @@
                   onclose={() => (listing = null)} />
               {/if}
             {/if}
-            <div class="slots" class:scrolls={scrolls(f)} use:sideScroll style="grid-template-columns: repeat({gridCols(f)}, var(--cw)); grid-template-rows: repeat({f.rows}, var(--ch))">
+            <div class="slots" class:scrolls={scrolls(f)} use:sideScroll style="grid-template-columns: repeat({gridCols(f)}, var(--cw)); grid-template-rows: repeat({f.rows}, {slotH(f)}px)">
               {#each cells(f) as { col, row, size, games } (`${col}:${row}`)}
                 {@const sp = span(size)}
                 {@const key = `${f.id}:${col}:${row}`}
@@ -651,7 +745,7 @@
                       {#key g.id}
                         <!-- The old game stays below until the new one covers it. -->
                         <span class="layer" class:dim={!g.installed} in:fade={{ duration: soft ? 600 : 0 }} out:fade={{ delay: soft ? 300 : 0, duration: soft ? 400 : 0 }}>
-                          <Cover game={g} showBadge={false} radius={large ? 14 : 10} fill={large} wide={size === "banner"} title={!large} />
+                          <Cover game={g} showBadge={false} radius={large ? 14 : 10} fill wide={size === "banner"} title={!large} />
                           {#if large || !editing}
                             <span class="caption {size}"><span class="cname">{g.name}</span><span class="cline">{!g.installed ? t("Nicht installiert") : large ? playedLine(g) : playtimeOf(g)}</span></span>
                           {/if}
@@ -738,6 +832,9 @@
             {/if}
           </section>
         {/each}
+        {#each lines as line}
+          <div class="line" style="left: {line.l - 1}px; top: {line.t - 1}px; width: {line.w + 2}px; height: {line.h + 2}px"></div>
+        {/each}
       </div>
     </main>
 
@@ -745,6 +842,18 @@
       <div class="pickbar" role="toolbar" aria-label={t("Ausgewählte Spiele")}>
         <span role="status">{pickedGames === 1 ? t("1 ausgewählt") : t("{n} ausgewählt", { n: pickedGames })}</span>
         <button class="btn primary" disabled={pickedTiles.length < 2 || pickedGames < 2} onclick={makeSwitcher}><Icon name="layers" size={16} />{t("Zu Switcher zusammenfassen")}</button>
+        <button class="btn icon" onclick={unpick} aria-label={t("Auswahl aufheben")} title={t("Auswahl aufheben")}><Icon name="close" size={16} /></button>
+      </div>
+    {/if}
+
+    {#if marked.length}
+      <div class="pickbar" role="toolbar" aria-label={t("Felder ausrichten")}>
+        <span role="status">{marked.length === 1 ? t("1 Feld ausgewählt") : t("{n} Felder ausgewählt", { n: marked.length })}</span>
+        <span class="arrange">
+          {#each ARRANGE as a (a.id)}
+            <button class="icon-btn" disabled={!arranged(a.id)} onclick={() => align(a.id)} aria-label={t(a.label)} title={t(a.label)}><Icon name={a.icon} size={20} /></button>
+          {/each}
+        </span>
         <button class="btn icon" onclick={unpick} aria-label={t("Auswahl aufheben")} title={t("Auswahl aufheben")}><Icon name="close" size={16} /></button>
       </div>
     {/if}
@@ -964,6 +1073,15 @@
       0 0 0 4px rgb(239 68 68 / 0.25),
       0 0 28px rgb(239 68 68 / 0.45);
   }
+  .field.chosen {
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+  .line {
+    position: absolute;
+    z-index: 6;
+    background: var(--accent);
+    pointer-events: none;
+  }
   .field header {
     height: var(--head);
     display: flex;
@@ -991,6 +1109,10 @@
     border-radius: 6px;
     display: grid;
     place-items: center;
+  }
+  .handle.on {
+    color: var(--on-accent);
+    background: var(--accent);
   }
   .handle:active {
     cursor: grabbing;
@@ -1236,6 +1358,23 @@
     border: 1px solid var(--border-strong);
     box-shadow: 0 18px 50px rgb(0 0 0 / 0.55);
     font-weight: 600;
+  }
+  .arrange {
+    display: flex;
+    gap: 2px;
+  }
+  .arrange .icon-btn {
+    padding: 7px;
+    color: var(--text);
+  }
+  .arrange .icon-btn:disabled {
+    opacity: 0.3;
+    background: none;
+  }
+  /* Between aligning and spreading. */
+  .arrange .icon-btn:nth-child(4),
+  .arrange .icon-btn:nth-child(7) {
+    margin-left: 10px;
   }
   .pickbar .btn.icon {
     padding: 9px;
