@@ -54,6 +54,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | ⚡ **Schnellstart** | <kbd>Strg</kbd> + <kbd>K</kbd> öffnet eine Suche wie Spotlight. Ein paar Buchstaben oder Kürzel wie `bg3` tippen, <kbd>Enter</kbd> drücken, Spiel läuft. |
 | 🔖 **Bookmarks** | Guides, Karten oder Programme pro Spiel hinterlegen. Auf Wunsch öffnen sie sich zuerst, 5 Sekunden später startet das Spiel. |
 | ⏱️ **Spielzeit** | Erkennt, wann ein Spiel läuft, auch wenn es über Steam, eine Verknüpfung oder schon vor der App gestartet wurde. Zeigt Sitzungen und einen 30-Tage-Verlauf. |
+| ✨ **Lebendige Cover** | Cover neigen sich zur Maus, mit Lichtreflex, Name und Spielzeit. Bei „Animationen reduzieren“ in Windows bleiben sie ruhig. |
 | 🎨 **Stil pro Feld** | Milchglas, ohne Kasten oder mit farbigem Rand aus den Covern: Jedes Feld auf einem Board sieht aus, wie du willst. |
 | 🖼️ **Cover und Infos** | Offizielle Store-Bilder von Steam und Epic, dazu optional IGDB und SteamGridDB. Eigene Bilder gehen per Klick oder Drag & Drop. |
 | 📁 **Sammlungen und Ansichten** | Sammlungen per Drag & Drop, gespeicherte Ansichten mit Filter, Sortierung und Layout. |
