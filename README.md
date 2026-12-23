@@ -6,7 +6,7 @@
 
 Ein schneller, schlanker Game Launcher für Windows 10/11, gebaut mit Rust und Tauri.
 Er holt Spiele aus Steam, Epic, Ubisoft Connect, EA App, Battle.net und Riot in einen gemeinsamen „Game Space“,
-räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
+räumt die Verknüpfungen vom Desktop, misst nebenbei deine Spielzeit und lässt dich Startseiten bauen, die nach dir aussehen.
 
 [![CI](https://github.com/Provadis/PRVDS-Game-Launcher/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Provadis/PRVDS-Game-Launcher/actions/workflows/ci.yml)
 [![Windows installer](https://github.com/Provadis/PRVDS-Game-Launcher/actions/workflows/release.yml/badge.svg?branch=dev)](https://github.com/Provadis/PRVDS-Game-Launcher/actions/workflows/release.yml)
@@ -24,12 +24,12 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 ![Sprachen](https://img.shields.io/badge/Sprachen-Deutsch%20%7C%20English-555)
 
 [Funktionen](#-funktionen) · [Screenshots](#-screenshots) · [Installation](#-installation) ·
-[Tastenkürzel](#%EF%B8%8F-tastenkürzel) · [Cover](#%EF%B8%8F-cover-und-infos) · [Privatsphäre](#-daten-und-privatsphäre) ·
-[Entwicklung](#%EF%B8%8F-entwicklung)
+[Boards](#-boards) · [Tastenkürzel](#%EF%B8%8F-tastenkürzel) · [Cover](#%EF%B8%8F-cover-und-infos) ·
+[Privatsphäre](#-daten-und-privatsphäre) · [Fragen](#-häufige-fragen) · [Entwicklung](#%EF%B8%8F-entwicklung)
 
 <br>
 
-![Bibliothek](docs/screenshots/library.webp)
+![Ein Board mit großen Kacheln, Banner und Laufbändern](docs/screenshots/board.webp)
 
 </div>
 
@@ -43,62 +43,91 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 
 ## ✨ Funktionen
 
+### Spiele einsammeln
+
 | | |
 |---|---|
-| 🧹 **Desktop aufräumen** | Liest die Verknüpfungen (`.lnk`, `.url`) vom eigenen und vom öffentlichen Desktop, erkennt die Spiele darunter und verschiebt sie in den App-Ordner. Jeder Schritt lässt sich rückgängig machen, auch an die alte Position auf dem Desktop. |
-| 🔌 **Launcher einlesen** | Findet alle installierten Spiele in Steam, Epic, Ubisoft Connect, EA App, Battle.net und Riot, ganz ohne Desktop-Verknüpfung. Beim Start prüft die App, was neu dazugekommen oder deinstalliert ist. Deinstallierte Spiele bleiben mit ihrer Spielzeit erhalten. |
-| 📂 **Eigene Spiele-Ordner** | Weitere Orte in den Einstellungen eintragen, zum Beispiel eine zweite Festplatte. Der Dienst (Steam, Epic, Ubisoft, EA, Battle.net, Riot) wird erkannt und lässt sich pro Ordner und pro Spiel ändern. Spiele ohne Launcher starten direkt über ihre `.exe`. |
-| 🗂️ **Game Space** | Cover-Grid oder Liste, Suche, Sortierung (Name, zuletzt gespielt, Spielzeit, hinzugefügt …), Filter nach Plattform, Genre, Tags, Status und Spielzeitraum. „Weiterspielen“ zeigt oben das zuletzt gespielte Spiel. |
-| 🧩 **Boards** | Eigene Startseiten zum Selbst-Anordnen: Felder mit Titel, Spiele per Drag & Drop auf Plätze, Lücken inklusive. Felder können eine Sammlung automatisch zeigen, sich farblich an ihre Cover anpassen und horizontal scrollen. Beim Größerziehen rasten sie auf gleicher Höhe mit ihren Nachbarn ein, beim Verschieben an Hilfslinien. Mehrere Felder lassen sich zusammen ausrichten und gleichmäßig verteilen. Ein Board lässt sich als Startseite festlegen. |
-| 🌌 **Hintergründe** | Jedes Board kann einen Hintergrund haben: eingebaute, teils animierte Szenen (Aurora, Synthwave, Ozean …) oder ein eigenes Bild oder Video, mit Ausrichtung und Abdunkeln. |
+| 🧹 **Desktop aufräumen** | Liest die Verknüpfungen (`.lnk`, `.url`) vom eigenen und vom öffentlichen Desktop, erkennt die Spiele darunter und verschiebt sie in den App-Ordner. Jeder Schritt lässt sich rückgängig machen. Die Icons kommen an ihren alten Platz zurück, und wenn der belegt ist, auf den nächsten freien. |
+| 🔌 **Launcher einlesen** | Findet installierte Spiele in Steam, Epic (auch im neuen Epic Games Launcher), Ubisoft Connect, EA App, Battle.net und Riot, ganz ohne Desktop-Verknüpfung. Beim Start prüft die App, was dazugekommen oder deinstalliert ist. Deinstallierte Spiele bleiben mit ihrer Spielzeit erhalten. |
+| 📂 **Eigene Spiele-Ordner** | Weitere Orte eintragen, zum Beispiel eine zweite Festplatte. Der Dienst wird erkannt und lässt sich pro Ordner und pro Spiel ändern. Spiele ohne Launcher starten direkt über ihre `.exe`. |
+
+### Finden und starten
+
+| | |
+|---|---|
+| 🗂️ **Game Space** | Cover-Grid oder Liste, Suche, neun Sortierungen (Name, zuletzt gespielt, Spielzeit, Größe …) und Filter nach Plattform, Genre, Tags, Status und Spielzeitraum. |
 | ⚡ **Schnellstart** | <kbd>Strg</kbd> + <kbd>K</kbd> öffnet eine Suche wie Spotlight. Ein paar Buchstaben oder Kürzel wie `bg3` tippen, <kbd>Enter</kbd> drücken, Spiel läuft. |
+| 🎲 **Was spiele ich heute?** | Die Bühne über „Alle Spiele“ zeigt das zuletzt gespielte Spiel und jeden Tag andere Vorschläge mit Grund, zum Beispiel „Noch nie gespielt“. Wer sich nicht entscheiden kann, lässt das Los entscheiden. |
 | 🔖 **Bookmarks** | Guides, Karten oder Programme pro Spiel hinterlegen. Auf Wunsch öffnen sie sich zuerst, 5 Sekunden später startet das Spiel. |
-| ⏱️ **Spielzeit** | Erkennt, wann ein Spiel läuft, auch wenn es über Steam, eine Verknüpfung oder schon vor der App gestartet wurde. Zeigt Sitzungen und einen 30-Tage-Verlauf. |
-| ✨ **Lebendige Cover** | Cover neigen sich zur Maus, mit Lichtreflex, Name und Spielzeit. Bei „Animationen reduzieren“ in Windows bleiben sie ruhig. |
-| 🌌 **Hintergrund folgt dem Spiel** | Auf einem Board zeigt der Hintergrund das Bild des Spiels unter der Maus. Pro Board abschaltbar im Menü „Hintergrund“. |
-| 🎨 **Themen** | Sechs abgestimmte Farbthemen, eine eigene Akzentfarbe oder automatisch die Farbe vom Cover. |
-| 🎨 **Stil pro Feld** | Milchglas, ohne Kasten oder mit farbigem Rand aus den Covern: Jedes Feld auf einem Board sieht aus, wie du willst. |
-| 🖼️ **Cover und Infos** | Offizielle Store-Bilder von Steam und Epic, dazu optional IGDB und SteamGridDB. Eigene Bilder gehen per Klick oder Drag & Drop. |
-| 📁 **Sammlungen und Ansichten** | Sammlungen per Drag & Drop, gespeicherte Ansichten mit Filter, Sortierung und Layout. |
-| 🌍 **Deutsch und Englisch** | Umschaltbar in den Einstellungen. Beim ersten Start gilt die Windows-Sprache. |
-| 🎨 **Stil pro Feld** | Milchglas, ohne Kasten oder mit farbigem Rand aus den Covern: Jedes Feld auf einem Board sieht aus, wie du willst. |
-| 🖼️ **Kachelgrößen auf Boards** | Lieblingsspiele stehen groß oder als Banner auf dem Board, mit Name und Spielzeit. Was im Weg steht, rückt zur Seite. |
-| 🔄 **Switcher auf Boards** | Mehrere Spiele in einer Kachel, die von selbst durchwechselt. Oder als Laufband mit mehreren Covern, horizontal oder vertikal und an der Ecke auf jede Länge gezogen. Das gezeigte Spiel startest du direkt, und auflösen lässt sich der Switcher jederzeit. |
-| 🎲 **Was spiele ich heute?** | Die Bühne auf „Alle Spiele“ schlägt jeden Tag andere Spiele vor. Wer sich nicht entscheiden kann, lässt das Los entscheiden. |
-| 💽 **Speicherplatz** | Zeigt, wie viel Platz jedes Spiel belegt und wie voll die Laufwerke sind. Große, lange nicht gespielte Spiele fallen sofort auf. |
-| ☑️ **Mehrere Spiele bearbeiten** | Mit Strg+Klick, Umschalt+Klick oder „Auswählen“ markieren und zusammen taggen, in Sammlungen legen, verstecken oder den Status setzen, mit „Rückgängig“. |
-| 📝 **Status und Notizen** | „Will ich spielen“, „Spiele ich gerade“, „Durchgespielt“ oder „Abgebrochen“, dazu Notizen, die auch die Suche findet. Board-Felder können sich nach Status selbst füllen. |
-| 📌 **Tray** | Läuft nach dem Schließen neben der Uhr weiter und zählt die Spielzeit, auf Wunsch startet er mit Windows. |
-| 💾 **Sicherungen** | Sichert die Bibliothek einmal am Tag und vor jedem Datenbank-Umbau, mit „Wiederherstellen“ in den Einstellungen. |
+
+### Ordnung halten
+
+| | |
+|---|---|
+| 📁 **Sammlungen und Ansichten** | Spiele per Drag & Drop in Sammlungen legen. Ansichten merken sich Filter, Sortierung und Layout. |
+| 📝 **Status und Notizen** | „Will ich spielen“, „Spiele ich gerade“, „Durchgespielt“ oder „Abgebrochen“, dazu Notizen, die auch die Suche findet. |
+| ☑️ **Mehrere Spiele bearbeiten** | Zusammen markieren und dann taggen, in Sammlungen legen, als Favorit setzen, verstecken oder den Status ändern, mit „Rückgängig“. |
+| ⏱️ **Spielzeit** | Erkennt, wann ein Spiel läuft, auch wenn es über Steam, eine Verknüpfung oder schon vor der App gestartet wurde. Zeigt Sitzungen und einen 30-Tage-Verlauf. Standby zählt nicht mit. |
+| 💽 **Speicherplatz** | Zeigt, wie viel Platz jedes Spiel belegt und wie voll die Laufwerke sind. Lange nicht gespielte Spiele fallen sofort auf. Die App selbst löscht nichts. |
+
+### Aussehen
+
+| | |
+|---|---|
+| 🧩 **Boards** | Eigene Startseiten mit Feldern, großen Kacheln, Bannern, Laufbändern und animierten Hintergründen. Mehr dazu [weiter unten](#-boards). |
+| 🎨 **Themen** | Sechs Farbthemen (Standard, Tiefsee, Wald, Violett, Glut, Schwarz), eine eigene Akzentfarbe oder automatisch die Farbe vom Cover. |
+| ✨ **Lebendige Cover** | Cover neigen sich zur Maus, mit Lichtreflex. Bei „Animationen reduzieren“ in Windows bleiben sie ruhig. |
+| 🖼️ **Cover und Infos** | Offizielle Store-Bilder von Steam und Epic, dazu optional IGDB und SteamGridDB. Neue Store-Cover kommen von selbst, frühere bleiben erhalten. Eigene Bilder gehen per Klick oder Drag & Drop. |
+
+### Im Hintergrund
+
+| | |
+|---|---|
+| 📌 **Tray** | Läuft nach dem Schließen neben der Uhr weiter und zählt die Spielzeit. Auf Wunsch startet die App mit Windows. |
+| 💾 **Sicherungen** | Sichert die Bibliothek höchstens einmal am Tag und vor jedem Datenbank-Umbau, mit „Wiederherstellen“ in den Einstellungen. |
 | 🔄 **Updates** | Sucht auf Wunsch beim Start nach neuen Versionen, mit den Kanälen „Stabil“ und „Dev“. Alle Updates sind signiert. |
+| 🌍 **Deutsch und Englisch** | Umschaltbar in den Einstellungen. Beim ersten Start gilt die Windows-Sprache. |
 
 ## 📸 Screenshots
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/board.webp" alt="Board mit Synthwave-Hintergrund"><br><sub><b>Boards</b> mit animiertem Hintergrund</sub></td>
-    <td width="50%"><img src="docs/screenshots/boardedit.webp" alt="Board bearbeiten"><br><sub><b>Board bearbeiten</b>: Felder ziehen, Spiele einsortieren, Hintergrund wählen</sub></td>
+    <td colspan="2"><img src="docs/screenshots/library.webp" alt="Bibliothek mit Vorschlägen und Cover-Grid"><br><sub><b>Game Space</b> mit Vorschlägen und Cover-Grid</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/follow.webp" alt="Board, dessen Hintergrund dem Spiel unter der Maus folgt"><br><sub><b>Hintergrund folgt dem Spiel</b> unter der Maus</sub></td>
+    <td width="50%"><img src="docs/screenshots/boardedit.webp" alt="Board bearbeiten mit offenem Switcher-Menü"><br><sub><b>Board bearbeiten</b>: Kacheln vergrößern, Switcher und Laufbänder einstellen</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/quick.webp" alt="Schnellstart"><br><sub><b>Schnellstart</b> mit <kbd>Strg</kbd> + <kbd>K</kbd></sub></td>
-    <td width="50%"><img src="docs/screenshots/detail.webp" alt="Spieldetails"><br><sub><b>Spieldetails</b> mit Spielzeitverlauf</sub></td>
+    <td width="50%"><img src="docs/screenshots/detail.webp" alt="Spieldetails"><br><sub><b>Spieldetails</b> mit Status, Notizen und Bookmarks</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/screenshots/import.png" alt="Import-Assistent"><br><sub><b>Import-Assistent</b> für den Desktop</sub></td>
+    <td width="50%"><img src="docs/screenshots/bulk.webp" alt="Mehrere Spiele markiert"><br><sub><b>Mehrere Spiele</b> auf einmal bearbeiten</sub></td>
+    <td width="50%"><img src="docs/screenshots/storage.webp" alt="Speicherplatz"><br><sub><b>Speicherplatz</b> nach Laufwerk und Spiel</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/themes.webp" alt="Darstellung in den Einstellungen"><br><sub><b>Themen</b>, hier „Violett“</sub></td>
+    <td width="50%"><img src="docs/screenshots/import.webp" alt="Import-Assistent"><br><sub><b>Import-Assistent</b> für den Desktop</sub></td>
   </tr>
 </table>
 
+<sub>Die Spiele und Cover auf den Bildern sind erfunden, die Daten sind Beispiele.</sub>
+
 ## 📦 Installation
 
-1. Den neuesten Installer `PRVDS-Game-Launcher_<Version>_x64-setup.exe` unter
-   [Releases](https://github.com/Provadis/PRVDS-Game-Launcher/releases) herunterladen.
-2. Installieren. Admin-Rechte sind nicht nötig, die App wird nur für den eigenen Windows-Benutzer installiert.
-3. Beim ersten Start „Desktop einlesen“ oder „Aus Launchern einlesen“ wählen, Spiele auswählen, fertig.
+> [!NOTE]
+> Es gibt noch **kein stabiles Release**. Bis dahin ist der Dev-Build der Weg zur App. Er entsteht automatisch aus dem
+> aktuellen Entwicklungsstand und kann Fehler enthalten.
 
-> [!TIP]
-> Wer neue Funktionen früher haben möchte, nimmt den Pre-Release
-> [`dev-latest`](https://github.com/Provadis/PRVDS-Game-Launcher/releases/tag/dev-latest) oder stellt in den
-> Einstellungen den Update-Kanal auf „Dev“. Dev-Builds können Fehler enthalten.
+1. Unter [`dev-latest`](https://github.com/Provadis/PRVDS-Game-Launcher/releases/tag/dev-latest) die Datei
+   `PRVDS-Game-Launcher_<Version>_x64-setup.exe` herunterladen.
+2. Installieren. Admin-Rechte sind nicht nötig, die App wird nur für den eigenen Windows-Benutzer installiert.
+   Der Installer hat kein Windows-Zertifikat, deshalb kann SmartScreen beim ersten Start warnen.
+3. In der App „Spiele importieren“ wählen, dann „Vom Desktop“ oder „Aus Launchern“. Spiele auswählen, fertig.
+4. In den Einstellungen den Update-Kanal auf „Dev“ stellen, damit neue Dev-Builds als Update ankommen.
+
+Stabile Versionen erscheinen später unter [Releases](https://github.com/Provadis/PRVDS-Game-Launcher/releases).
 
 ### Unterstützte Launcher
 
@@ -112,6 +141,23 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | Riot Games | ✅ | ✅ | Riot Client | IGDB |
 | Sonstige (`.exe`, `.lnk`, `.url`) | ✅ | über Spiele-Ordner | direkt | IGDB, SteamGridDB |
 
+## 🧩 Boards
+
+Ein Board ist eine Startseite, die du selbst anordnest. Über das Haus-Symbol in der Seitenleiste wird es zur Seite, mit
+der die App startet. „Bearbeiten“ öffnet den Baukasten, <kbd>Strg</kbd> + <kbd>Z</kbd> nimmt dort bis zu 100 Schritte zurück.
+
+| Baustein | Was er kann |
+|---|---|
+| **Felder** | Bereiche mit Titel. Spiele per Drag & Drop auf Plätze ziehen, Lücken inklusive. Passt der Inhalt nicht in die Breite, scrollt das Feld seitwärts. |
+| **Automatische Felder** | Zeigen von selbst eine Sammlung oder alle Spiele mit einem Status, zum Beispiel „Spiele ich gerade“. |
+| **Kachelgrößen** | Normal, Groß (2 × 2) oder Banner (3 × 1), die großen mit Name und Spielzeit. Was im Weg steht, rückt zur Seite. |
+| **Switcher** | Mehrere Spiele in einer Kachel, die alle 7 Sekunden wechselt. Unter der Maus hält sie an, damit immer das gezeigte Spiel startet. Mit „Auflösen“ stehen alle Spiele wieder einzeln da. |
+| **Laufband** | Ein Switcher als laufende Cover-Reihe, waagerecht oder senkrecht. An der Ecke lässt er sich auf jede Länge ab 2 Covern und auf mehrere Reihen ziehen. |
+| **Ausrichten** | Felder rasten an Kanten, Mitte und gleichen Abständen ihrer Nachbarn ein, mit Hilfslinien. Mehrere markierte Felder lassen sich gemeinsam ausrichten und verteilen. |
+| **Stil pro Feld** | Standard, Milchglas, ohne Kasten oder mit farbigem Rand, dessen Farbe aus den Covern kommt oder von dir. |
+| **Hintergrund** | Sieben eingebaute Szenen, vier davon animiert (Aurora, Lichter, Synthwave, Ozean), oder ein eigenes Bild oder Video, mit Ausrichtung und Abdunkeln. |
+| **Hintergrund folgt dem Spiel** | Zeigt das Bild des Spiels unter der Maus. Pro Board im Menü „Hintergrund“ abschaltbar. |
+
 ## ⌨️ Tastenkürzel
 
 | Kürzel | Aktion |
@@ -119,7 +165,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | <kbd>Strg</kbd> + <kbd>K</kbd> | Schnellstart öffnen oder schließen |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Im Schnellstart ein Spiel auswählen |
 | <kbd>Enter</kbd> | Ausgewähltes Spiel starten |
-| <kbd>Strg</kbd> + <kbd>Enter</kbd> | Details des ausgewählten Spiels öffnen |
+| <kbd>Strg</kbd> oder <kbd>Umschalt</kbd> + <kbd>Enter</kbd> | Details des ausgewählten Spiels öffnen |
 | <kbd>Strg</kbd> + Klick | Spiel in der Bibliothek markieren |
 | <kbd>Umschalt</kbd> + Klick | Alle Spiele dazwischen markieren |
 | <kbd>Strg</kbd> + <kbd>A</kbd> | Alle sichtbaren Spiele markieren |
@@ -169,10 +215,44 @@ Bildauswahl stehen sie mit Quelle und Datum unter „Frühere Bilder“, ein Kli
   gesendet. API-Keys und der Windows-Benutzername stehen nicht darin.
 - Die Launcher werden nur gelesen (Installationsdaten, Registry). Die App ändert dort nichts und meldet sich nirgends an.
 - API-Keys für SteamGridDB und IGDB landen in der Windows-Anmeldeinformationsverwaltung, nie in Dateien.
-- Die App ruft nur diese Dienste auf: Steam (Cover und Infos), SteamGridDB und IGDB (nur mit eigenem Key)
-  sowie GitHub Releases (Update-Prüfung, lässt sich abschalten). Es gibt **keine Telemetrie**.
+- Die App ruft von sich aus nur diese Dienste auf: Steam (Cover und Infos), Epic (nur Bilder), SteamGridDB und IGDB
+  (nur mit eigenem Key, IGDB meldet sich dafür bei Twitch an) sowie GitHub Releases (Update-Prüfung, lässt sich abschalten). Es gibt **keine Telemetrie**.
 - Auf dem öffentlichen Desktop (`C:\Users\Public\Desktop`) darf Windows ohne Admin-Rechte nichts löschen.
   Verknüpfungen von dort werden deshalb kopiert, und das Original bleibt liegen.
+
+## ❓ Häufige Fragen
+
+<details>
+<summary><b>Die Spielzeit eines Spiels wird nicht gemessen</b></summary>
+
+Die App erkennt ein Spiel an seinem Installationsordner oder seiner `.exe`. Klappt das nicht, trägst du die `.exe` in
+den Spieldetails selbst ein. Gezählt wird nur, solange der Launcher läuft, auch im Tray.
+
+</details>
+
+<details>
+<summary><b>Wie bekomme ich meine Icons zurück auf den Desktop?</b></summary>
+
+Einzeln in den Spieldetails, oder alle zusammen in den Einstellungen mit „Alle zurück auf den Desktop“. Das solltest du
+auch tun, bevor du die App deinstallierst, denn die Verknüpfungen liegen in ihrem Datenordner.
+
+</details>
+
+<details>
+<summary><b>Löscht oder ändert die App meine Spiele?</b></summary>
+
+Nein. Verschoben werden nur Verknüpfungen auf dem Desktop, die Spiele selbst rührt sie nicht an. Zum Deinstallieren
+öffnet sie den passenden Launcher.
+
+</details>
+
+<details>
+<summary><b>Etwas funktioniert nicht, was nun?</b></summary>
+
+In den Einstellungen bei „Speicherort“ das ausführliche Log einschalten, den Fehler noch einmal auslösen und
+„Logs öffnen“ wählen. Damit am besten ein [Issue](https://github.com/Provadis/PRVDS-Game-Launcher/issues) anlegen.
+
+</details>
 
 ## 🛠️ Entwicklung
 
@@ -183,6 +263,7 @@ npm install
 npm run tauri dev           # App im Entwicklungsmodus
 cargo test -p launcher-core # Tests der Kernlogik
 npm run check               # Typprüfung der Oberfläche
+cargo clippy --workspace --all-targets -- -D warnings
 npm run tauri build         # Installer unter target/release/bundle
 ```
 
@@ -192,10 +273,11 @@ Lokale Builds haben keinen Update-Schlüssel, deshalb ist die Update-Funktion do
 
 | Ordner | Inhalt |
 |---|---|
-| `crates/launcher-core` | Kernlogik ohne GUI: Desktop-Scan, sicheres Verschieben, Launcher-Anbindung, SQLite-Bibliothek, Filter und Sortierung, Boards, Cover und Metadaten, Spielzeit |
-| `src-tauri` | Tauri-App: Commands, App-Zustand, Prozessüberwachung, Updates |
+| `crates/launcher-core` | Kernlogik ohne GUI: Desktop-Scan, sicheres Verschieben, Launcher-Anbindung, Spiele-Ordner, SQLite-Bibliothek, Filter und Sortierung, Boards, Bookmarks, Vorschläge, Cover und Metadaten, Spielzeit, Speicherplatz, Sicherungen, Log |
+| `src-tauri` | Tauri-App: Commands, App-Zustand, Prozessüberwachung, Tray, Sicherungen, Updates |
 | `src` | Oberfläche (SvelteKit, Svelte 5, TypeScript), Übersetzungen in `src/lib/i18n-en.ts` |
-| `docs` | Plan und Screenshots |
+| `scripts` | `version.mjs` für die Versionsnummer |
+| `docs` | Ursprünglicher Plan für v1 und Screenshots |
 
 ### Branches und Beiträge
 
@@ -211,7 +293,7 @@ und die CI prüft, dass beide übereinstimmen. Bis zur ersten stabilen Version z
 
 | Build | Auslöser | Datei | Veröffentlicht als |
 | --- | --- | --- | --- |
-| Dev | jeder Push auf `dev`, außer reine Doku-Änderungen | `PRVDS-Game-Launcher_0.5.0-dev.<Build-Nr.>_x64-setup.exe` | Pre-Release `dev-latest` (Kanal „Dev“) |
+| Dev | jeder Push auf `dev`, außer reine Doku-Änderungen (`*.md`, `docs/`, `LICENSE`, `.vscode/`, `dependabot.yml`) | `PRVDS-Game-Launcher_0.5.0-dev.<Build-Nr.>_x64-setup.exe` | Pre-Release `dev-latest` (Kanal „Dev“) |
 | Release | Tag `v0.5.0` auf `main` | `PRVDS-Game-Launcher_0.5.0_x64-setup.exe` und `.msi` | Release `v0.5.0` (Kanal „Stabil“) |
 
 Veröffentlicht wird erst, wenn auch die Tests grün sind. Der Installer-Workflow signiert die Update-Pakete. Dafür braucht das Repository das Secret
