@@ -135,6 +135,12 @@ function hslToRgb(h: number, s: number, l: number): Rgb {
   return [f(0), f(8), f(4)];
 }
 
+/** The same colour, bright enough for a thin line. */
+export function vivid([r, g, b]: Rgb): Rgb {
+  const [h, s] = rgbToHsl(r, g, b);
+  return hslToRgb(h, Math.min(s + 0.25, 0.9), 0.62).map(Math.round) as Rgb;
+}
+
 /** `rgb(r g b / a)` for CSS. */
 export const rgba = ([r, g, b]: Rgb, a: number) => `rgb(${r} ${g} ${b} / ${a})`;
 

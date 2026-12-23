@@ -109,6 +109,28 @@ pub struct BoardField {
     pub collection_id: Option<i64>,
     /// Set: the field shows all games with this status by itself.
     pub status: Option<Status>,
+    pub style: FieldStyle,
+    /// Colour of the border style as `#rrggbb`; `None` takes it from the covers.
+    pub border_color: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FieldStyle {
+    /// Frosted glass.
+    Glass,
+    /// Only title and covers.
+    Bare,
+    /// A coloured border.
+    Border,
+    /// Also what a style from a newer version becomes.
+    #[default]
+    #[serde(other)]
+    Standard,
+}
+
+fn is_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 impl Default for BoardField {
@@ -123,6 +145,8 @@ impl Default for BoardField {
             slots: Vec::new(),
             collection_id: None,
             status: None,
+            style: FieldStyle::Standard,
+            border_color: None,
         }
     }
 }
@@ -201,6 +225,7 @@ pub fn normalize_fields(
                 }
                 f.id = format!("f{n}");
             }
+            f.border_color = f.border_color.filter(|c| is_color(c));
             if f.collection_id.is_some() {
                 f.status = None;
             }
@@ -316,6 +341,18 @@ mod tests {
         assert_eq!(fields[0].status, Some(Status::Playing));
         assert!(fields[0].slots.is_empty());
         assert_eq!(fields[1].status, None);
+    }
+
+    #[test]
+    fn styles_fall_back_to_standard() {
+        let json = r##"[{"id":"a"},{"id":"b","style":"glass"},{"id":"c","style":"neon","borderColor":"red;"},{"id":"d","style":"border","borderColor":"#ff8800"},{"id":"e","borderColor":"#ääx"}]"##;
+        let fields: Vec<BoardField> = serde_json::from_str(json).unwrap();
+        let fields = normalize_fields(fields, |_| true);
+        let styles: Vec<_> = fields.iter().map(|f| f.style).collect();
+        use FieldStyle::*;
+        assert_eq!(styles, [Standard, Glass, Standard, Border, Standard]);
+        let colors: Vec<_> = fields.iter().map(|f| f.border_color.as_deref()).collect();
+        assert_eq!(colors, [None, None, None, Some("#ff8800"), None]);
     }
 
     #[test]
