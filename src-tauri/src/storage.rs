@@ -50,7 +50,6 @@ fn measure(app: &AppHandle) {
         }
         std::thread::sleep(Duration::from_millis(5));
     };
-    let mut done = 0;
     loop {
         pause();
         // Asked again each time: games may have come, moved or gone.
@@ -60,8 +59,7 @@ fn measure(app: &AppHandle) {
         };
         let bytes = storage::game_size(&next.install_dir, &mut || pause());
         let lib = state.lib.lock().unwrap();
-        if let Err(e) = lib.save_size(&next, bytes, now()) {
-            log::error!("Größe konnte nicht gespeichert werden: {e}");
+        if lib.save_size(&next, bytes, now()).is_err() {
             return;
         }
         let left = lib.sizes_due(now()).map_or(0, |d| d.len());
@@ -70,10 +68,6 @@ fn measure(app: &AppHandle) {
         }
         drop(lib);
         let _ = app.emit("sizes-pending", left);
-        done += 1;
-    }
-    if done > 0 {
-        log::info!("Größe von {done} Spielen ermittelt");
     }
 }
 
@@ -131,9 +125,9 @@ pub async fn open_store(app: AppHandle, id: i64) -> CmdResult<()> {
         let state = app.state::<AppState>();
         let game = state.lib.lock().unwrap().game(id).map_err(err)?;
         if let Some(target) = store_target(&game) {
-            match open::that_detached(&target) {
-                Ok(()) => return Ok(()),
-                Err(e) => log::warn!("{target} ließ sich nicht öffnen: {e}"),
+            // Without the launcher, Windows can still uninstall it.
+            if open::that_detached(&target).is_ok() {
+                return Ok(());
             }
         }
         open::that_detached("ms-settings:appsfeatures").map_err(err)
