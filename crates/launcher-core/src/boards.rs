@@ -187,6 +187,15 @@ pub struct BoardSlot {
     /// How a switcher shows its games.
     #[serde(default, skip_serializing_if = "Flow::is_single")]
     pub flow: Flow,
+    /// Columns and rows of a band with [`TileSize::Custom`], else 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cols: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rows: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -217,6 +226,8 @@ pub enum TileSize {
     Strip,
     /// Only for a vertical band.
     Tower,
+    /// Only for bands: pulled to `cols` and `rows` of the slot.
+    Custom,
     /// Also what a size from a newer version becomes.
     #[default]
     #[serde(other)]
@@ -224,10 +235,10 @@ pub enum TileSize {
 }
 
 impl TileSize {
-    /// Columns and rows it takes.
-    pub fn span(self) -> (u32, u32) {
+    /// Columns and rows it takes; a custom one has its own.
+    fn span(self) -> (u32, u32) {
         match self {
-            TileSize::Normal => (1, 1),
+            TileSize::Normal | TileSize::Custom => (1, 1),
             TileSize::Big => (2, 2),
             TileSize::Banner => (3, 1),
             TileSize::Strip => (5, 1),
@@ -239,7 +250,10 @@ impl TileSize {
 impl BoardSlot {
     fn cells(&self) -> impl Iterator<Item = (u32, u32)> + use<> {
         let (col, row) = (self.col, self.row);
-        let (cols, rows) = self.size.span();
+        let (cols, rows) = match self.size {
+            TileSize::Custom => (self.cols, self.rows),
+            size => size.span(),
+        };
         (0..rows).flat_map(move |r| (0..cols).map(move |c| (col + c, row + r)))
     }
 
@@ -265,6 +279,16 @@ impl BoardSlot {
                 | (TileSize::Tower, Flow::Single | Flow::Horizontal)
         ) {
             self.size = TileSize::Normal;
+        }
+        if self.size == TileSize::Custom
+            && (self.flow == Flow::Single
+                || !(1..=MAX_FIELD_COLS).contains(&self.cols)
+                || !(1..=MAX_FIELD_ROWS).contains(&self.rows))
+        {
+            self.size = TileSize::Normal;
+        }
+        if self.size != TileSize::Custom {
+            (self.cols, self.rows) = (0, 0);
         }
         true
     }
@@ -341,6 +365,7 @@ pub fn normalize_fields(
                     taken.extend(s.cells());
                 } else {
                     s.size = TileSize::Normal;
+                    (s.cols, s.rows) = (0, 0);
                 }
             }
             f
@@ -418,6 +443,43 @@ mod tests {
                 (TileSize::Normal, Flow::Single),
                 (TileSize::Normal, Flow::Single),
                 (TileSize::Normal, Flow::Horizontal),
+            ]
+        );
+    }
+
+    #[test]
+    fn bands_can_have_a_size_of_their_own() {
+        let json = r#"[
+            {"col":0,"row":0,"gameId":1,"others":[2],"size":"custom","flow":"horizontal","cols":7,"rows":2},
+            {"col":0,"row":2,"gameId":1,"others":[2],"size":"custom","flow":"horizontal","cols":9,"rows":1},
+            {"col":1,"row":2,"gameId":1,"others":[2],"size":"custom","flow":"vertical","cols":4000000000,"rows":1},
+            {"col":2,"row":2,"gameId":1,"others":[2],"size":"custom","flow":"vertical"},
+            {"col":3,"row":2,"gameId":1,"size":"custom","cols":2,"rows":1},
+            {"col":5,"row":2,"gameId":1,"others":[2],"size":"banner","flow":"horizontal","cols":2,"rows":1}]"#;
+        let out = normalize_fields(
+            vec![BoardField {
+                cols: 8,
+                rows: 3,
+                slots: serde_json::from_str(json).unwrap(),
+                ..Default::default()
+            }],
+            |_| true,
+        );
+        let sizes: Vec<_> = out[0]
+            .slots
+            .iter()
+            .map(|s| (s.size, s.cols, s.rows, s.cells().count()))
+            .collect();
+        use TileSize::*;
+        assert_eq!(
+            sizes,
+            [
+                (Custom, 7, 2, 14),
+                (Normal, 0, 0, 1),
+                (Normal, 0, 0, 1),
+                (Normal, 0, 0, 1),
+                (Normal, 0, 0, 1),
+                (Banner, 0, 0, 3),
             ]
         );
     }
