@@ -174,7 +174,7 @@ export function group(f: BoardField, tiles: BoardSlot[]): BoardSlot[] {
 export function release(f: BoardField, tile: BoardSlot, games: number[], fits: (cols: number, rows: number) => boolean) {
   const others = f.slots.filter((s) => s !== tile);
   const stays = withGames(tile, gamesOf(tile).filter((g) => !games.includes(g)));
-  if (stays[0] && !stays[0].others?.length) stays[0].size = "normal";
+  if (stays[0] && !stays[0].others?.length) Object.assign(stays[0], { size: "normal", flow: "single" });
   const taken = new Set([...others, ...stays].flatMap((s) => area(s).map(String)));
   const missing = games.length - (f.cols * f.rows - taken.size);
   let { cols, rows } = f;

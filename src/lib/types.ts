@@ -391,16 +391,32 @@ export interface BoardSlot {
   size?: TileSize;
   /** Not empty: the tile is a switcher that goes through `gameId` and then these. */
   others?: number[];
+  /** How a switcher shows its games. */
+  flow?: Flow;
 }
 
-export type TileSize = "normal" | "big" | "banner";
+/** One game after the other, or a band of covers running past. */
+export type Flow = "single" | "horizontal" | "vertical";
 
-/** Tile sizes in slots. */
-export const TILE_SIZES: { id: TileSize; label: string; icon: string; cols: number; rows: number }[] = [
-  { id: "normal", label: "Normal", icon: "tileNormal", cols: 1, rows: 1 },
-  { id: "big", label: "Groß", icon: "tileBig", cols: 2, rows: 2 },
-  { id: "banner", label: "Banner", icon: "tileBanner", cols: 3, rows: 1 },
+export const FLOWS: { id: Flow; label: string; icon: string }[] = [
+  { id: "single", label: "Wechselnd", icon: "layers" },
+  { id: "horizontal", label: "Band horizontal", icon: "bandHorizontal" },
+  { id: "vertical", label: "Band vertikal", icon: "bandVertical" },
 ];
+
+export type TileSize = "normal" | "big" | "banner" | "strip" | "tower";
+
+/** Tile sizes in slots, and what they are for. The first one for a flow is
+ * what a switcher gets if its size does not suit it. */
+export const TILE_SIZES: { id: TileSize; label: string; icon: string; cols: number; rows: number; flows: Flow[] }[] = [
+  { id: "normal", label: "Normal", icon: "tileNormal", cols: 1, rows: 1, flows: ["single"] },
+  { id: "banner", label: "Banner", icon: "tileBanner", cols: 3, rows: 1, flows: ["single", "horizontal"] },
+  { id: "strip", label: "Langes Band", icon: "tileStrip", cols: 5, rows: 1, flows: ["horizontal"] },
+  { id: "tower", label: "Hochkant", icon: "tileTower", cols: 1, rows: 3, flows: ["vertical"] },
+  { id: "big", label: "Groß", icon: "tileBig", cols: 2, rows: 2, flows: ["single", "horizontal", "vertical"] },
+];
+
+export const sizesFor = (flow: Flow = "single") => TILE_SIZES.filter((s) => s.flows.includes(flow));
 
 export interface BoardField {
   id: string;

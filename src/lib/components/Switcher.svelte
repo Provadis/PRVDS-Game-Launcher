@@ -24,9 +24,14 @@
     onshow: (game: Game) => void;
   } = $props();
 
+  /** All switchers change together, at multiples of this on the page's clock. */
   const EVERY = 7000;
-  /** Up to this much later, so several switchers do not change in step. */
-  const SPREAD = 1500;
+  /** Timers may fire a little early; that must not count as the next change. */
+  const EARLY = 100;
+  function untilChange() {
+    const now = performance.now();
+    return (Math.floor((now + EARLY) / EVERY) + 1) * EVERY - now;
+  }
 
   let still = $derived(held || !attention.here || prefersReducedMotion.current);
   let count = $derived(games.length);
@@ -47,10 +52,11 @@
     if (still || count < 2) return;
     const next = index + 1;
     let stale = false;
+    const loaded = load(at(next));
     const timer = setTimeout(async () => {
-      await load(at(next));
+      await loaded;
       if (!stale) onshow(at(next));
-    }, EVERY + Math.random() * SPREAD);
+    }, untilChange());
     return () => {
       stale = true;
       clearTimeout(timer);

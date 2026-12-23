@@ -5,11 +5,12 @@
   import { fade } from "svelte/transition";
   import { api } from "$lib/api";
   import { app } from "$lib/state.svelte";
-  import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, TILE_SIZES, statusLabel, type Board, type BoardField, type BoardSlot, type Game, type TileSize } from "$lib/types";
+  import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, sizesFor, statusLabel, type Board, type BoardField, type BoardSlot, type Flow, type Game, type TileSize } from "$lib/types";
   import { formatPlaytime, playedLine } from "$lib/format";
   import { auraOf, boardAuraOn, fieldWash, rgba, vivid } from "$lib/aura";
   import { UndoSteps } from "$lib/undo.svelte";
   import { area, dropSpot, gamesOf, group, release, resizeIn, replaceAt, span, swapInto } from "$lib/tiles";
+  import Band from "./Band.svelte";
   import BackgroundPicker from "./BackgroundPicker.svelte";
   import BoardBackdrop from "./BoardBackdrop.svelte";
   import GameBackdrop from "./GameBackdrop.svelte";
@@ -68,7 +69,7 @@
     return Math.max(f.cols, Math.ceil(autoGames(f).length / f.rows));
   }
   /** With more than one game it is a switcher. */
-  type Tile = { col: number; row: number; size: TileSize; games: Game[] };
+  type Tile = { col: number; row: number; size: TileSize; games: Game[]; flow?: Flow };
   /** Every tile in a field with its place. */
   function placed(f: BoardField): Tile[] {
     if (auto(f)) {
@@ -77,7 +78,7 @@
     }
     return f.slots.flatMap((s) => {
       const games = gamesOf(s).flatMap((id) => app.byId.get(id) ?? []);
-      return games.length ? [{ col: s.col, row: s.row, size: s.size ?? "normal", games }] : [];
+      return games.length ? [{ col: s.col, row: s.row, size: s.size ?? "normal", games, flow: s.flow }] : [];
     });
   }
   const gameCount = (f: BoardField) => placed(f).reduce((n, p) => n + p.games.length, 0);
@@ -438,8 +439,28 @@
   }
 
   function makeSwitcher() {
-    if (pickedField && pickedGames > 1) pickedField.slots = group(pickedField, pickedTiles);
+    const f = pickedField;
+    if (!f || pickedGames < 2) return;
+    const [first] = [...pickedTiles].sort((a, b) => a.row - b.row || a.col - b.col);
+    f.slots = group(f, pickedTiles);
     unpick();
+    // Offers the ways it can show its games.
+    listing = { field: f.id, col: first.col, row: first.row };
+  }
+
+  /** Changes how a switcher shows its games, and its size if that does not
+   * suit the new way. */
+  function setFlow(f: BoardField, slot: BoardSlot, flow: Flow) {
+    const sizes = sizesFor(flow);
+    if (!sizes.some((s) => s.id === (slot.size ?? "normal"))) {
+      const out = growing(f, (fits) => resizeIn(f, slot, sizes[0].id, fits));
+      const tile = out?.slots.at(-1);
+      if (!out || !tile) return app.error(t("In diesem Feld ist kein Platz für diese Größe"));
+      tile.flow = flow;
+      Object.assign(f, out);
+      makeRoom(f);
+      listing = { field: f.id, col: tile.col, row: tile.row };
+    } else slot.flow = flow;
   }
 
   /** Puts games of a switcher back into the field, each on its own. */
@@ -617,13 +638,15 @@
               {#if slot?.others?.length}
                 <SwitcherGames
                   games={gamesOf(slot).flatMap((id) => app.byId.get(id) ?? [])}
+                  flow={slot.flow ?? "single"}
+                  onflow={(flow) => setFlow(f, slot, flow)}
                   ontake={(g) => takeOut(f, slot, [g.id])}
                   onsplit={() => split(f, at)}
                   onclose={() => (listing = null)} />
               {/if}
             {/if}
             <div class="slots" class:scrolls={scrolls(f)} use:sideScroll style="grid-template-columns: repeat({gridCols(f)}, var(--cw)); grid-template-rows: repeat({f.rows}, var(--ch))">
-              {#each cells(f) as { col, row, size, games } (`${col}:${row}`)}
+              {#each cells(f) as { col, row, size, games, flow } (`${col}:${row}`)}
                 {@const sp = span(size)}
                 {@const key = `${f.id}:${col}:${row}`}
                 {@const g = editing ? games[0] : shownGame(key, games)}
@@ -645,6 +668,7 @@
                     {@const aura = auraFor(g)}
                     {@const large = size !== "normal"}
                     {@const several = games.length > 1}
+                    {@const band = several && (flow === "horizontal" || flow === "vertical")}
                     {@const marked = editing && isPicked(f, `${col}:${row}`)}
                     {@const soft = several && !editing && !prefersReducedMotion.current}
                     {#snippet art()}
@@ -658,19 +682,57 @@
                         </span>
                       {/key}
                     {/snippet}
+                    {#snippet pane(game: Game, at: string, twin: boolean)}
+                      <div
+                        class="pane"
+                        role="presentation"
+                        onpointerenter={() => aim({ key: `${key}#${at}`, game })}
+                        onpointerleave={() => aim(null)}
+                        onfocusin={(e) => (e.target as Element).matches(":focus-visible") && aim({ key: `${key}#${at}`, game })}>
+                        {#if editing}
+                          <Cover {game} showBadge={false} radius={10} fill />
+                        {:else}
+                          <button class="open" tabindex={twin ? -1 : 0} onclick={() => app.openGame(game.id)} aria-label={t("{name} öffnen", { name: game.name })}>
+                            <span class="layer" class:dim={!game.installed}>
+                              <Cover {game} showBadge={false} radius={10} fill />
+                              <span class="caption normal"><span class="cname">{game.name}</span><span class="cline">{game.installed ? playtimeOf(game) : t("Nicht installiert")}</span></span>
+                            </span>
+                          </button>
+                          {@render start(game, twin)}
+                        {/if}
+                      </div>
+                    {/snippet}
+                    {#snippet start(game: Game, twin = false)}
+                      <button class="play" tabindex={twin ? -1 : 0} onclick={() => app.launch(game.id)} aria-label={t("{name} spielen", { name: game.name })} title={t("Spielen")}>
+                        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
+                      </button>
+                    {/snippet}
+                    {#snippet running()}
+                      <Band
+                        {games}
+                        {pane}
+                        vertical={flow === "vertical"}
+                        lanes={flow === "vertical" ? sp.cols : sp.rows}
+                        shown={flow === "vertical" ? sp.rows : sp.cols}
+                        gap={GAP}
+                        held={pointed === key || focused === key}
+                        fixed={editing} />
+                    {/snippet}
                     <div
                       class="game"
                       class:several
                       class:marked
-                      class:glow={!!aura}
-                      class:back={gameShown && spot && spot.key !== key}
+                      class:band
+                      class:glow={!!aura && !band}
+                      class:back={gameShown && spot && spot.key.split("#")[0] !== key}
                       style="--radius: {large ? 14 : 10}px{aura ? `; --aura: ${rgba(aura, 1)}` : ''}"
                       draggable={editing && !auto(f)}
                       ondragstart={(e) => dragGame(e, g.id, { field: f.id, col, row, size })}
                       ondragend={dragEnd}
                       onpointerenter={() => {
                         pointed = key;
-                        aim({ key, game: g });
+                        // In a band, each cover does this itself.
+                        if (!band) aim({ key, game: g });
                       }}
                       onpointerleave={() => {
                         pointed = null;
@@ -679,7 +741,7 @@
                       onfocusin={(e) => {
                         if (!(e.target as Element).matches(":focus-visible")) return;
                         focused = key;
-                        aim({ key, game: g });
+                        if (!band) aim({ key, game: g });
                       }}
                       onfocusout={() => {
                         focused = null;
@@ -687,7 +749,7 @@
                       }}
                       role="presentation">
                       {#if editing}
-                        {@render art()}
+                        {#if band}{@render running()}{:else}{@render art()}{/if}
                         {#if !auto(f)}
                           <button class="pick" aria-pressed={marked} onclick={() => pick(f, `${col}:${row}`)} aria-label={t("{name} auswählen", { name: several ? t("Switcher mit {n} Spielen", { n: games.length }) : g.name })}>
                             {#if marked}<span class="tick"><Icon name="check" size={20} stroke={3} /></span>{/if}
@@ -701,11 +763,14 @@
                           {/if}
                           <button class="remove" onclick={() => removeTile(f, { col, row, size, games })} aria-label={several ? t("Switcher aus dem Feld nehmen") : t("{name} aus dem Feld nehmen", { name: g.name })} title={t("Entfernen")}><Icon name="close" size={14} /></button>
                           <span class="sizes" role="group" aria-label={t("Größe von {name}", { name: g.name })}>
-                            {#each TILE_SIZES as s (s.id)}
+                            {#each sizesFor(flow) as s (s.id)}
                               <button class:on={s.id === size} aria-pressed={s.id === size} onclick={() => resizeTile(f, { col, row }, s.id)} aria-label={t(s.label)} title={t(s.label)}><Icon name={s.icon} size={16} /></button>
                             {/each}
                           </span>
                         {/if}
+                      {:else if band}
+                        {@render running()}
+                        <span class="veil"></span>
                       {:else}
                         <Tilt degrees={large ? 3.3 : 10} zoom={large ? 1.02 : 1.07} radius={large ? 14 : 10}>
                           <button class="open" onclick={() => (app.openGame(g.id))} aria-label={t("{name} öffnen", { name: g.name })}>
@@ -716,9 +781,7 @@
                             {#if several}
                               <Switcher {games} index={games.indexOf(g)} wide={size === "banner"} held={pointed === key || focused === key} onshow={(game) => show(key, game)} />
                             {/if}
-                            <button class="play" onclick={() => app.launch(g.id)} aria-label={t("{name} spielen", { name: g.name })} title={t("Spielen")}>
-                              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
-                            </button>
+                            {@render start(g)}
                           {/snippet}
                         </Tilt>
                       {/if}
@@ -1120,12 +1183,14 @@
   .normal .cline {
     font-size: 12px;
   }
-  .game:hover .caption.normal,
+  .game:not(.band):hover .caption.normal,
+  .pane:hover .caption.normal,
   .open:focus-visible .caption.normal {
     opacity: 1;
   }
   /* The caption names the game then. */
-  .game:hover .open :global(.title),
+  .game:not(.band):hover .open :global(.title),
+  .pane:hover .open :global(.title),
   .open:focus-visible :global(.title) {
     opacity: 0;
   }
@@ -1268,6 +1333,10 @@
     opacity: 0;
     transition-duration: 0.2s;
   }
+  .pane {
+    position: relative;
+    height: 100%;
+  }
   .layer {
     position: absolute;
     inset: 0;
@@ -1310,7 +1379,8 @@
     opacity: 0;
     transition: opacity 0.18s;
   }
-  .game:hover .play,
+  .game:not(.band):hover .play,
+  .pane:hover .play,
   .play:focus-visible {
     opacity: 1;
   }

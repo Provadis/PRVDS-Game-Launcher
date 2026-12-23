@@ -1,11 +1,11 @@
 <script lang="ts">
   // The games of a switcher on a board, to take single ones out.
   import { t } from "$lib/i18n.svelte";
-  import type { Game } from "$lib/types";
+  import { FLOWS, type Flow, type Game } from "$lib/types";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
 
-  let { games, ontake, onsplit, onclose }: { games: Game[]; ontake: (game: Game) => void; onsplit: () => void; onclose: () => void } = $props();
+  let { games, flow, onflow, ontake, onsplit, onclose }: { games: Game[]; flow: Flow; onflow: (flow: Flow) => void; ontake: (game: Game) => void; onsplit: () => void; onclose: () => void } = $props();
 
   let popup: HTMLElement;
 
@@ -27,6 +27,12 @@
   }} />
 
 <div class="popup" role="dialog" aria-label={t("Spiele im Switcher")} bind:this={popup}>
+  <h3>{t("Darstellung")}</h3>
+  <div class="flows" role="radiogroup" aria-label={t("Darstellung")}>
+    {#each FLOWS as f (f.id)}
+      <button role="radio" aria-checked={flow === f.id} class:on={flow === f.id} onclick={() => onflow(f.id)}><Icon name={f.icon} size={20} />{t(f.label)}</button>
+    {/each}
+  </div>
   <h3>{t("Spiele im Switcher")}</h3>
   <ul class="scroll">
     {#each games as g (g.id)}
@@ -60,6 +66,29 @@
   h3 {
     margin: 0;
     font-size: 15px;
+  }
+  .flows {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .flows button {
+    padding: 9px 4px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: none;
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .flows button:hover {
+    background: var(--surface-3);
+  }
+  .flows button.on {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
   }
   ul {
     list-style: none;

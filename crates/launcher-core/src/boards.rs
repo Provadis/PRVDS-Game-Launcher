@@ -171,6 +171,28 @@ pub struct BoardSlot {
     /// then these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub others: Vec<i64>,
+    /// How a switcher shows its games.
+    #[serde(default, skip_serializing_if = "Flow::is_single")]
+    pub flow: Flow,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Flow {
+    /// A band of covers that runs sideways.
+    Horizontal,
+    /// The same, running upwards.
+    Vertical,
+    /// One game after the other. Also what a value from a newer version becomes.
+    #[default]
+    #[serde(other)]
+    Single,
+}
+
+impl Flow {
+    fn is_single(&self) -> bool {
+        *self == Flow::Single
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -178,6 +200,10 @@ pub struct BoardSlot {
 pub enum TileSize {
     Big,
     Banner,
+    /// Only for a horizontal band.
+    Strip,
+    /// Only for a vertical band.
+    Tower,
     /// Also what a size from a newer version becomes.
     #[default]
     #[serde(other)]
@@ -191,6 +217,8 @@ impl TileSize {
             TileSize::Normal => (1, 1),
             TileSize::Big => (2, 2),
             TileSize::Banner => (3, 1),
+            TileSize::Strip => (5, 1),
+            TileSize::Tower => (1, 3),
         }
     }
 }
@@ -203,7 +231,7 @@ impl BoardSlot {
     }
 
     /// Drops games that are gone or listed twice; the next one of a switcher
-    /// moves up. False if none is left.
+    /// moves up. Only a switcher can be a band. False if none is left.
     fn keep_games(&mut self, exists: impl Fn(i64) -> bool) -> bool {
         let mut seen = HashSet::new();
         let mut games = std::iter::once(self.game_id)
@@ -215,6 +243,16 @@ impl BoardSlot {
         let others = games.collect();
         self.game_id = first;
         self.others = others;
+        if self.others.is_empty() {
+            self.flow = Flow::Single;
+        }
+        if matches!(
+            (self.size, self.flow),
+            (TileSize::Strip, Flow::Single | Flow::Vertical)
+                | (TileSize::Tower, Flow::Single | Flow::Horizontal)
+        ) {
+            self.size = TileSize::Normal;
+        }
         true
     }
 }
@@ -334,6 +372,36 @@ mod tests {
                 switcher(1, 2, &[3]),
                 slot(2, 0, 1),
                 slot(4, 0, 2),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_switchers_are_bands() {
+        let json = r#"[
+            {"col":0,"row":0,"gameId":1,"others":[2],"size":"strip","flow":"horizontal"},
+            {"col":0,"row":1,"gameId":1,"others":[2],"size":"tower","flow":"vertical"},
+            {"col":1,"row":1,"gameId":1,"others":[99],"size":"strip","flow":"horizontal"},
+            {"col":2,"row":1,"gameId":1,"others":[2],"size":"tower","flow":"zigzag"},
+            {"col":3,"row":1,"gameId":1,"others":[2],"size":"tower","flow":"horizontal"}]"#;
+        let out = normalize_fields(
+            vec![BoardField {
+                cols: 5,
+                rows: 4,
+                slots: serde_json::from_str(json).unwrap(),
+                ..Default::default()
+            }],
+            |id| id != 99,
+        );
+        let kinds: Vec<_> = out[0].slots.iter().map(|s| (s.size, s.flow)).collect();
+        assert_eq!(
+            kinds,
+            [
+                (TileSize::Strip, Flow::Horizontal),
+                (TileSize::Tower, Flow::Vertical),
+                (TileSize::Normal, Flow::Single),
+                (TileSize::Normal, Flow::Single),
+                (TileSize::Normal, Flow::Horizontal),
             ]
         );
     }
