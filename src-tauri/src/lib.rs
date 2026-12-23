@@ -1,6 +1,7 @@
 mod backups;
 mod commands;
 mod state;
+mod storage;
 mod tracker;
 mod tray;
 mod updates;
@@ -29,6 +30,7 @@ pub fn run() {
             app.manage(state);
             tracker::spawn(app.handle().clone());
             backups::spawn(app.handle().clone());
+            storage::spawn(app.handle().clone());
             tray::create(app.handle())?;
             tray::show_at_start(app.handle());
             Ok(())
@@ -97,6 +99,10 @@ pub fn run() {
             backups::reopen_library,
             backups::get_prefs,
             backups::set_pref,
+            storage::storage_report,
+            storage::recheck_sizes,
+            storage::open_install_dir,
+            storage::open_store,
             tray::hide_window,
             tray::quit_app,
             tray::set_tray_texts,

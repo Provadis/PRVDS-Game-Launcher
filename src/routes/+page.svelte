@@ -12,6 +12,7 @@
   import LauncherImport from "$lib/components/LauncherImport.svelte";
   import BoardView from "$lib/components/BoardView.svelte";
   import Settings from "$lib/components/Settings.svelte";
+  import Storage from "$lib/components/Storage.svelte";
   import Recovery from "$lib/components/Recovery.svelte";
   import TrayDialog from "$lib/components/TrayDialog.svelte";
   import Toasts from "$lib/components/Toasts.svelte";
@@ -150,6 +151,8 @@
       <BoardView id={app.screen.id} />
     {:else if app.screen.kind === "settings"}
       <Settings />
+    {:else if app.screen.kind === "storage"}
+      <Storage />
     {:else}
       <Library />
     {/if}

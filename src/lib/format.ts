@@ -50,6 +50,11 @@ export function formatBytes(bytes: number): string {
   return `${bytes.toLocaleString(locale(), { maximumFractionDigits: digits })} ${units[i]}`;
 }
 
+/** Space a game takes, or that it is not known. */
+export function formatSize(g: { sizeBytes: number | null }): string {
+  return g.sizeBytes === null ? t("Unbekannt") : formatBytes(g.sizeBytes);
+}
+
 export function formatDate(ts: number): string {
   return new Date(ts * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 }

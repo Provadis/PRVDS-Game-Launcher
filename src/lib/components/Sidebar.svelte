@@ -208,6 +208,9 @@
     <button class="btn import" onclick={() => (app.screen = { kind: "import" })}>
       <Icon name="download" />{t("Spiele importieren")}
     </button>
+    <button class="item" class:active={app.screen.kind === "storage"} onclick={() => (app.screen = { kind: "storage" })}>
+      <Icon name="drive" />{t("Speicherplatz")}
+    </button>
     <button class="item" class:active={app.screen.kind === "settings"} onclick={() => (app.screen = { kind: "settings" })}>
       <Icon name="settings" />{t("Einstellungen")}
     </button>

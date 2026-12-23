@@ -158,6 +158,21 @@ CREATE UNIQUE INDEX sessions_open ON sessions(game_id) WHERE open;
 ALTER TABLE games ADD COLUMN status TEXT NOT NULL DEFAULT 'none';
 ALTER TABLE games ADD COLUMN notes TEXT NOT NULL DEFAULT '';
 "#,
+    // 0.6: how much space a game takes. Void once it moves, due once it is back.
+    r#"
+ALTER TABLE games ADD COLUMN size_bytes INTEGER;
+ALTER TABLE games ADD COLUMN size_checked_at INTEGER;
+CREATE TRIGGER games_moved AFTER UPDATE OF install_dir ON games
+WHEN old.install_dir IS NOT new.install_dir
+BEGIN
+    UPDATE games SET size_bytes = NULL, size_checked_at = NULL WHERE id = new.id;
+END;
+CREATE TRIGGER games_back AFTER UPDATE OF installed ON games
+WHEN new.installed AND NOT old.installed
+BEGIN
+    UPDATE games SET size_checked_at = NULL WHERE id = new.id;
+END;
+"#,
 ];
 
 /// Version of the database structure this app writes.
@@ -181,7 +196,7 @@ pub struct Library {
 const GAME_COLUMNS: &str = "id, name, platform, platform_id, shortcut_path, original_path, journal_id, \
     launch_target, install_dir, process_exe, cover_path, hero_path, added_at, last_played, play_count, \
     playtime_secs, favorite, hidden, genre, release_year, developer, summary, launch_args, source, installed, \
-    launch_with_bookmarks, store_platform, status, notes";
+    launch_with_bookmarks, store_platform, status, notes, size_bytes";
 
 const BOOKMARK_COLUMNS: &str = "id, name, kind, target, args, enabled";
 
@@ -246,6 +261,7 @@ fn game_from_row(row: &Row) -> rusqlite::Result<Game> {
         launch_with_bookmarks: row.get(25)?,
         status: Status::parse(&row.get::<_, String>(27)?),
         notes: row.get(28)?,
+        size_bytes: row.get(29)?,
     })
 }
 

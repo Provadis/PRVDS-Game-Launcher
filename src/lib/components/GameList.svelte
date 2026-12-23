@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n.svelte";
   import { app } from "$lib/state.svelte";
-  import { formatPlaytime, relativeDay } from "$lib/format";
+  import { formatBytes, formatPlaytime, relativeDay } from "$lib/format";
   import { platformLabel, type Game } from "$lib/types";
   import Cover from "./Cover.svelte";
   import { dragGames, selection } from "$lib/selection.svelte";
@@ -16,10 +16,11 @@
     <tr>
       <th class="c-name" colspan="2">{t("Name")}</th>
       <th>{t("Plattform")}</th>
-      <th>{t("Genre")}</th>
+      <th class="c-genre">{t("Genre")}</th>
       <th class="num">{t("Spielzeit")}</th>
       <th>{t("Zuletzt gespielt")}</th>
       <th class="num">{t("Starts")}</th>
+      <th class="num">{t("Größe")}</th>
       <th><span class="sr-only">{t("Aktion")}</span></th>
     </tr>
   </thead>
@@ -40,10 +41,11 @@
           {#if !g.installed}<span class="tags">{t("Nicht installiert")}</span>{:else if g.tags.length}<span class="tags">{g.tags.join(" · ")}</span>{/if}
         </td>
         <td>{platformLabel(g.platform)}</td>
-        <td class="muted">{g.genre ?? "–"}</td>
+        <td class="muted c-genre">{g.genre ?? "–"}</td>
         <td class="num">{formatPlaytime(g.playtimeSecs)}</td>
         <td class:running={app.running.includes(g.id)}>{app.running.includes(g.id) ? t("Läuft gerade") : relativeDay(g.lastPlayed)}</td>
         <td class="num">{g.playCount}</td>
+        <td class="num" class:muted={g.sizeBytes === null}>{g.sizeBytes === null ? "–" : formatBytes(g.sizeBytes)}</td>
         <td class="act">
           <button class="btn primary" onclick={(e) => { e.stopPropagation(); app.launch(g.id); }} disabled={selection.active}>{t("Spielen")}</button>
         </td>
@@ -138,5 +140,11 @@
   }
   .act .btn {
     padding: 7px 14px;
+  }
+  /* Small windows: the genre makes room, or "play" would be cut off. */
+  @media (max-width: 1250px) {
+    .c-genre {
+      display: none;
+    }
   }
 </style>
