@@ -18,6 +18,9 @@ const KEYS = [
   "closeToTray",
   "trayExplained",
   "suggestions",
+  "theme",
+  "accent",
+  "coverAccent",
 ] as const;
 
 export type PrefKey = (typeof KEYS)[number];

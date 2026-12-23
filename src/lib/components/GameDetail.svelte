@@ -4,6 +4,7 @@
   import { api } from "$lib/api";
   import { app } from "$lib/state.svelte";
   import { formatPlaytime, formatSize, placeholderColors, relativeDay } from "$lib/format";
+  import { coverAccent } from "$lib/theme.svelte";
   import { platformLabel, type ArtKind, type GamePatch } from "$lib/types";
   import ArtPicker from "./ArtPicker.svelte";
   import BookmarksPanel from "./BookmarksPanel.svelte";
@@ -17,6 +18,7 @@
 
   let { id }: { id: number } = $props();
   let game = $derived(app.byId.get(id));
+  const accent = coverAccent(() => game);
   let menuOpen = $state(false);
   let launchMenu = $state(false);
   let running = $derived(app.running.includes(id));
@@ -132,7 +134,7 @@
 <svelte:window onclick={() => (menuOpen = launchMenu = false)} ondragover={onDragOver} ondragleave={onDragLeave} ondrop={onDrop} />
 
 {#if game}
-  <div class="detail scroll" style="--a: {colors[0]}; --b: {colors[1]}">
+  <div class="detail scroll follows-cover" style="--a: {colors[0]}; --b: {colors[1]}; {accent.style}">
     <div class="hero" aria-hidden="true">
       {#if hero}<img src={hero} alt="" />{/if}
       <div class="fade"></div>
@@ -274,7 +276,7 @@
   .back {
     position: relative;
     align-self: flex-start;
-    background: rgba(14, 15, 18, 0.6);
+    background: color-mix(in srgb, var(--bg) 60%, transparent);
   }
   .hero {
     position: absolute;
@@ -294,7 +296,7 @@
   .fade {
     position: absolute;
     inset: 0;
-    background: linear-gradient(180deg, rgba(14, 15, 18, 0.15) 0%, rgba(14, 15, 18, 0.55) 55%, var(--bg) 100%);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 15%, transparent) 0%, color-mix(in srgb, var(--bg) 55%, transparent) 55%, var(--bg) 100%);
   }
   .top,
   .panel {

@@ -11,10 +11,13 @@
   import { readPref } from "$lib/prefs";
   import { app } from "$lib/state.svelte";
   import { reasonLabel, suggestions } from "$lib/suggestions.svelte";
+  import { coverAccent } from "$lib/theme.svelte";
   import { platformLabel, type Game } from "$lib/types";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
   import Spin from "./Spin.svelte";
+
+  const accent = coverAccent(() => slide?.game);
 
   const STAY = 8000;
 
@@ -101,7 +104,8 @@
 {#if slide}
   {@const game = slide.game}
   <section
-    class="stage"
+    class="stage follows-cover"
+    style={accent.style}
     class:paused={!playing}
     aria-label={slide.eyebrow}
     onmouseenter={() => (hovered = true)}
