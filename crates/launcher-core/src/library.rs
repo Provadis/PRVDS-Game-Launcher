@@ -298,6 +298,9 @@ impl Library {
         {
             backups.create_from(&conn, Reason::Upgrade, now())?;
         }
+        if (1..SCHEMA_VERSION).contains(&version) {
+            log::info!("Datenbank wird umgebaut: Stand {version} auf {SCHEMA_VERSION}");
+        }
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
             conn.execute_batch(&format!(
                 "BEGIN; {sql} PRAGMA user_version = {}; COMMIT;",

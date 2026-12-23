@@ -8,6 +8,11 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
+/// Name and version of the operating system, for the log.
+pub fn os_version() -> String {
+    sysinfo::System::long_os_version().unwrap_or_else(|| "Betriebssystem unbekannt".into())
+}
+
 /// Normalises a game name for matching: lower case, trademark signs and
 /// punctuation removed, whitespace collapsed.
 pub fn normalize_name(name: &str) -> String {

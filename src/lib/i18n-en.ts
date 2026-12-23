@@ -484,6 +484,7 @@ export const en: Record<string, string> = {
   "Feld hinzufügen, das sich selbst füllt": "Add a field that fills itself",
   "Automatisches Feld …": "Automatic field …",
 
+
   // Log
   "Logs öffnen": "Open logs",
   "Ausführliches Log bis zum nächsten Start": "Detailed log until the next start",

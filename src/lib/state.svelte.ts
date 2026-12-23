@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { logError } from "./log";
 import { emptyQuery, type Board, type Collection, type Game, type GameQuery, type LaunchProgress, type Layout, type SavedView } from "./types";
 import { readPref } from "./prefs";
 import { t } from "./i18n.svelte";
@@ -173,6 +174,7 @@ class AppState {
   }
 
   error(e: unknown) {
+    logError(e);
     this.toast(typeof e === "string" ? t(e) : e instanceof Error ? e.message : String(e), "error");
   }
 

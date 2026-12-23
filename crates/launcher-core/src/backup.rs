@@ -134,6 +134,7 @@ impl Backups {
             .expect("infinite iterator");
         fs::rename(&tmp, &path).ctx(&path)?;
         self.prune(reason);
+        log::info!("Sicherung angelegt: {}", file_name(created_at, reason));
         Ok(BackupInfo {
             name: file_name(created_at, reason),
             created_at,

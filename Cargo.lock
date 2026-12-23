@@ -2224,6 +2224,7 @@ dependencies = [
  "image",
  "keyring",
  "lnk",
+ "log",
  "percent-encoding",
  "reqwest 0.12.28",
  "rusqlite",
@@ -3261,6 +3262,7 @@ version = "0.5.0"
 dependencies = [
  "dirs 6.0.0",
  "launcher-core",
+ "log",
  "open",
  "serde",
  "serde_json",

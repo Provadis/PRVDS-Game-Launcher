@@ -116,13 +116,18 @@ pub async fn install_update(app: AppHandle, pending: State<'_, PendingUpdate>) -
         .await
         .map_err(|e| e.to_string())?;
     // On Windows, installing ends the app at once.
+    log::info!("Update auf {} wird installiert", update.version);
     crate::tracker::save(&app);
+    crate::logs::finish();
     let state = app.state::<AppState>();
     let _ = state
         .lib
         .lock()
         .unwrap()
         .set_setting(SHOW_AFTER_UPDATE, Some("true"));
-    update.install(package).map_err(|e| e.to_string())?;
+    update.install(package).map_err(|e| {
+        log::error!("Update fehlgeschlagen: {e}");
+        e.to_string()
+    })?;
     app.restart();
 }

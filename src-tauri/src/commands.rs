@@ -104,9 +104,13 @@ pub fn import_shortcuts(
                 }
                 imported.push(game);
             }
-            Err(error) => failed.push(ImportFailure { path, error }),
+            Err(error) => {
+                log::error!("Import fehlgeschlagen: {path}: {error}");
+                failed.push(ImportFailure { path, error });
+            }
         }
     }
+    log::info!("Vom Desktop importiert: {} Spiele", imported.len());
     let ids: Vec<i64> = imported.iter().map(|g| g.id).collect();
     std::thread::spawn(move || enrich_games(app, ids));
     ImportReport {
@@ -287,6 +291,7 @@ pub fn import_launcher_games(
         .filter(|(_, new)| *new)
         .map(|(g, _)| g.id)
         .collect();
+    log::info!("Aus Launchern importiert: {} Spiele", imported.len());
     std::thread::spawn(move || enrich_games(app, new_ids));
     Ok(imported.into_iter().map(|(g, _)| g).collect())
 }
@@ -423,6 +428,13 @@ pub async fn sync_launchers(app: AppHandle) -> CmdResult<SyncReport> {
             lib.set_installed(g.id, false).map_err(err)?;
             report.uninstalled.push(lib.game(g.id).map_err(err)?);
         }
+        log::info!(
+            "Launcher abgeglichen: {} Spiele, {} neu, {} deinstalliert, {} wieder da",
+            scan.games.len(),
+            report.new_games,
+            report.uninstalled.len(),
+            report.reinstalled.len()
+        );
         Ok(report)
     })
     .await
@@ -439,8 +451,10 @@ pub fn enrich_games(app: AppHandle, ids: Vec<i64>) {
             (ArtKind::Cover, &game.cover_path),
             (ArtKind::Hero, &game.hero_path),
         ] {
-            if path.is_none() {
-                let _ = state.covers().check(&state.art, &game, kind);
+            if path.is_none()
+                && let Err(e) = state.covers().check(&state.art, &game, kind)
+            {
+                log_art_error(&game, &e);
             }
         }
         let mut patch = GamePatch::default();
@@ -454,6 +468,10 @@ pub fn enrich_games(app: AppHandle, ids: Vec<i64>) {
             let _ = app.emit("game-updated", updated);
         }
     }
+}
+
+fn log_art_error(game: &Game, e: &launcher_core::Error) {
+    log::warn!("Cover von {} nicht geladen: {e}", game.name);
 }
 
 /// How often each game's images are looked up again.
@@ -494,10 +512,14 @@ fn check_game_art(app: &AppHandle, id: i64, kinds: &[ArtKind]) {
         let Ok(game) = state.lib.lock().unwrap().game(id) else {
             return;
         };
-        if let Ok(updated) = state.covers().check(&state.art, &game, kind)
-            && (&updated.cover_path, &updated.hero_path) != (&game.cover_path, &game.hero_path)
-        {
-            let _ = app.emit("game-updated", updated);
+        match state.covers().check(&state.art, &game, kind) {
+            Ok(updated) => {
+                if (&updated.cover_path, &updated.hero_path) != (&game.cover_path, &game.hero_path)
+                {
+                    let _ = app.emit("game-updated", updated);
+                }
+            }
+            Err(e) => log_art_error(&game, &e),
         }
     }
 }
@@ -595,7 +617,11 @@ impl LaunchSteps for GameLaunch<'_> {
     }
 
     fn start(&mut self) -> CmdResult<()> {
-        start(self.game)?;
+        if let Err(e) = start(self.game) {
+            log::error!("Start fehlgeschlagen: {}: {e}", self.game.name);
+            return Err(e);
+        }
+        log::info!("Spiel gestartet: {}", self.game.name);
         let at = now();
         let lib = self.state.lib.lock().unwrap();
         lib.record_launch(self.game.id, at).map_err(err)?;
@@ -842,6 +868,7 @@ fn restore_game(state: &AppState, id: i64) -> CmdResult<(PathBuf, Option<Placeme
         .ok_or("Für dieses Spiel gibt es keinen Import-Eintrag")?;
     let entry = state.importer.entry(&journal_id).map_err(err)?;
     let restored = state.importer.restore(&journal_id).map_err(err)?;
+    log::info!("Zurück auf den Desktop gelegt: {}", game.name);
     if game.source == GameSource::Connector {
         // The game comes from a launcher and stays; only its shortcut goes back.
         lib.set_desktop_shortcut(id, None, None).map_err(err)?;
@@ -1249,8 +1276,9 @@ pub async fn reload_art(app: AppHandle, id: i64) -> CmdResult<Game> {
         let mut game = state.lib.lock().unwrap().game(id).map_err(err)?;
         for kind in [ArtKind::Cover, ArtKind::Hero] {
             // One image that can't be loaded must not stop the other.
-            if let Ok(updated) = state.covers().reload(&state.art, &game, kind) {
-                game = updated;
+            match state.covers().reload(&state.art, &game, kind) {
+                Ok(updated) => game = updated,
+                Err(e) => log_art_error(&game, &e),
             }
         }
         let _ = app.emit("game-updated", game.clone());
@@ -1308,6 +1336,7 @@ pub fn get_settings(app: AppHandle, state: State<AppState>) -> Settings {
 #[tauri::command]
 pub fn save_keys(state: State<AppState>, keys: ArtworkKeys) -> CmdResult<()> {
     state.secrets.save(&keys).map_err(err)?;
+    crate::logs::hide_keys(&keys);
     state.art.set_keys(keys);
     Ok(())
 }
