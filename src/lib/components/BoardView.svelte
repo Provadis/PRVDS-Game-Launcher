@@ -4,13 +4,14 @@
   import { api } from "$lib/api";
   import { app } from "$lib/state.svelte";
   import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, TILE_SIZES, statusLabel, type Board, type BoardField, type Game, type TileSize } from "$lib/types";
-  import { playedLine } from "$lib/format";
+  import { formatPlaytime, playedLine } from "$lib/format";
   import { auraOf, boardAuraOn, fieldWash, rgba, vivid } from "$lib/aura";
   import { area, dropSpot, placeFor, replaceAt, span, swapInto } from "$lib/tiles";
   import BackgroundPicker from "./BackgroundPicker.svelte";
   import BoardBackdrop from "./BoardBackdrop.svelte";
   import Cover from "./Cover.svelte";
   import FieldStylePicker from "./FieldStylePicker.svelte";
+  import Tilt from "./Tilt.svelte";
   import Icon from "./Icon.svelte";
 
   let { id }: { id: number } = $props();
@@ -172,6 +173,9 @@
       saving = false;
     }
   }
+
+  const playtimeOf = (g: Game) =>
+    g.playtimeSecs > 0 ? t("{time} gespielt", { time: formatPlaytime(g.playtimeSecs) }) : g.lastPlayed ? "" : t("Noch nie gespielt");
 
   // ---- fields --------------------------------------------------------------
 
@@ -459,8 +463,8 @@
                     {@const large = size !== "normal"}
                     {#snippet art()}
                       <Cover game={g} showBadge={false} radius={large ? 14 : 10} fill={large} wide={size === "banner"} title={!large} />
-                      {#if large}
-                        <span class="caption {size}"><span class="cname">{g.name}</span><span class="cline">{g.installed ? playedLine(g) : t("Nicht installiert")}</span></span>
+                      {#if large || !editing}
+                        <span class="caption {size}"><span class="cname">{g.name}</span><span class="cline">{!g.installed ? t("Nicht installiert") : large ? playedLine(g) : playtimeOf(g)}</span></span>
                       {/if}
                     {/snippet}
                     <div class="game" class:dim={!g.installed} class:glow={!!aura} style={aura ? `--aura: ${rgba(aura, 1)}` : undefined} draggable={editing && !auto(f)} ondragstart={(e) => dragGame(e, g.id, { field: f.id, col, row, size })} ondragend={dragEnd} role="presentation">
@@ -478,12 +482,16 @@
                           {/if}
                         {/if}
                       {:else}
-                        <button class="open" onclick={() => (app.openGame(g.id))} aria-label={t("{name} öffnen", { name: g.name })} title={g.name}>
-                          {@render art()}
-                        </button>
-                        <button class="play" onclick={() => app.launch(g.id)} aria-label={t("{name} spielen", { name: g.name })} title={t("Spielen")}>
-                          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
-                        </button>
+                        <Tilt degrees={large ? 3.3 : 10} zoom={large ? 1.02 : 1.07} radius={large ? 14 : 10}>
+                          <button class="open" onclick={() => (app.openGame(g.id))} aria-label={t("{name} öffnen", { name: g.name })}>
+                            {@render art()}
+                          </button>
+                          {#snippet overlay()}
+                            <button class="play" onclick={() => app.launch(g.id)} aria-label={t("{name} spielen", { name: g.name })} title={t("Spielen")}>
+                              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
+                            </button>
+                          {/snippet}
+                        </Tilt>
                       {/if}
                     </div>
                   {:else if editing && !auto(f)}
@@ -789,6 +797,12 @@
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
   }
+  /* Such a field cuts off what sticks out: this gives leaning covers and
+     their glow room without moving anything. */
+  .canvas:not(.editing) .slots.scrolls {
+    margin: -24px calc(-1 * var(--pad)) 0;
+    padding: 24px var(--pad) 6px;
+  }
   .collection-pick {
     width: auto;
     min-width: 180px;
@@ -850,9 +864,28 @@
     font-size: 13px;
     color: #e4e2df;
   }
-  /* Room for the play button. */
-  .game:hover .caption {
-    padding-right: 60px;
+  /* On small covers only while they are pointed at. */
+  .caption.normal {
+    padding: 44px 12px 12px;
+    border-radius: 0 0 10px 10px;
+    gap: 2px;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .normal .cname {
+    font-size: 15px;
+  }
+  .normal .cline {
+    font-size: 12px;
+  }
+  .game:hover .caption.normal,
+  .open:focus-visible .caption.normal {
+    opacity: 1;
+  }
+  /* The caption names the game then. */
+  .game:hover .open :global(.title),
+  .open:focus-visible :global(.title) {
+    opacity: 0;
   }
   .sizes {
     position: absolute;
@@ -905,18 +938,19 @@
     width: 100%;
     height: 100%;
     border-radius: 10px;
-    transition: transform 0.18s ease;
   }
-  .game:hover .open,
-  .open:focus-visible {
-    transform: translateY(-3px);
+  /* The leaning cover lies over its neighbours. */
+  .slot:hover,
+  .slot:has(:focus-visible) {
+    z-index: 1;
   }
   .play {
     position: absolute;
     right: 8px;
-    bottom: 8px;
-    width: 38px;
-    height: 38px;
+    top: 8px;
+    width: 42px;
+    height: 42px;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.45);
     border-radius: 999px;
     border: 0;
     background: var(--accent);

@@ -6,6 +6,7 @@
   import Cover from "./Cover.svelte";
   import { dragGames, selection } from "$lib/selection.svelte";
   import SelectBox from "./SelectBox.svelte";
+  import Tilt from "./Tilt.svelte";
   import StatusIcon from "./StatusIcon.svelte";
 
   let { games, size = 200 }: { games: Game[]; size?: number } = $props();
@@ -26,18 +27,22 @@
       class:uninstalled={!g.installed}
       draggable="true"
       ondragstart={(e) => dragGames(e, g)}>
-      <button
-        class="cover-btn"
-        onclick={(e) => selection.click(e, g.id)}
-        aria-pressed={selection.active ? selection.ids.has(g.id) : undefined}
-        aria-label={selection.active ? t("{name} auswählen", { name: g.name }) : t("{name} öffnen", { name: g.name })}>
-        <Cover game={g} />
-        <span class="status"><StatusIcon status={g.status} /></span>
-      </button>
-      <span class="select"><SelectBox game={g} /></span>
-      <button class="play" onclick={() => app.launch(g.id)} aria-label={t("{name} spielen", { name: g.name })} title={t("Spielen")}>
-        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
-      </button>
+      <Tilt off={selection.active} degrees={7} zoom={1.03}>
+        <button
+          class="cover-btn"
+          onclick={(e) => selection.click(e, g.id)}
+          aria-pressed={selection.active ? selection.ids.has(g.id) : undefined}
+          aria-label={selection.active ? t("{name} auswählen", { name: g.name }) : t("{name} öffnen", { name: g.name })}>
+          <Cover game={g} />
+          <span class="status"><StatusIcon status={g.status} /></span>
+        </button>
+        {#snippet overlay()}
+          <span class="select"><SelectBox game={g} /></span>
+          <button class="play" onclick={() => app.launch(g.id)} aria-label={t("{name} spielen", { name: g.name })} title={t("Spielen")}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
+          </button>
+        {/snippet}
+      </Tilt>
       <div class="info">
         <span class="name" title={g.name}>
           {#if g.favorite}<span class="fav" aria-label={t("Favorit")}>★</span>{/if}{g.name}
@@ -75,16 +80,18 @@
     border: 0;
     background: none;
     border-radius: 14px;
-    transition: transform 0.18s ease;
+    display: block;
+    width: 100%;
   }
-  .card:hover .cover-btn,
-  .cover-btn:focus-visible {
-    transform: translateY(-4px);
+  /* The leaning cover lies over its neighbours. */
+  .card:hover,
+  .card:has(:focus-visible) {
+    z-index: 1;
   }
   .play {
     position: absolute;
     right: 12px;
-    top: calc(var(--size) * 1.5 - 60px);
+    bottom: 12px;
     width: 48px;
     height: 48px;
     border-radius: 999px;
@@ -101,16 +108,12 @@
   .card:hover .play,
   .play:focus-visible {
     opacity: 1;
-    transform: translateY(-4px);
+    transform: none;
   }
   .select {
     position: absolute;
     left: 12px;
-    top: calc(100% - 100px);
-    transition: transform 0.18s;
-  }
-  .card:hover .select {
-    transform: translateY(-4px);
+    bottom: 12px;
   }
   .selecting {
     user-select: none;
