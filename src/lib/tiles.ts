@@ -1,5 +1,5 @@
 // Placing tiles of different sizes on the slot grid of a board's field.
-import { TILE_SIZES, type BoardField, type BoardSlot, type TileSize } from "./types";
+import { MAX_FIELD_COLS, MAX_FIELD_ROWS, TILE_SIZES, type BoardField, type BoardSlot, type TileSize } from "./types";
 
 type Spot = { col: number; row: number; size: TileSize };
 type Tile = { col: number; row: number; size?: TileSize };
@@ -53,12 +53,14 @@ export function dropSpot(f: BoardField, col: number, row: number, size: TileSize
 
 type Plan = { landing: Spot; slots: [BoardField, BoardSlot[]][] };
 
-/** A game from the list: into a free slot, or in place of the game there. */
+/** A game from the list: into a free slot, into the switcher there, or in
+ * place of the game there. */
 export function replaceAt(f: BoardField, gameId: number, spot: Spot): Plan {
   const there = f.slots.find((s) => overlap(s, spot));
   const at = there ?? spot;
   const size = there?.size ?? "normal";
-  const slots = [...f.slots.filter((s) => s !== there), { col: at.col, row: at.row, gameId, size }];
+  const tile = there?.others?.length ? withGames(there, [...gamesOf(there), gameId]) : [{ col: at.col, row: at.row, gameId, size }];
+  const slots = [...f.slots.filter((s) => s !== there), ...tile];
   return { landing: { col: at.col, row: at.row, size }, slots: [[f, slots]] };
 }
 
@@ -81,4 +83,49 @@ export function swapInto(from: BoardField, src: BoardSlot, to: BoardField, spot:
     slots.push([from, source]);
   }
   return { landing: at, slots };
+}
+
+// ---- switchers: one tile for several games ----------------------------------
+
+/** All games of a tile, in order. */
+export const gamesOf = (s: BoardSlot) => [s.gameId, ...(s.others ?? [])];
+
+/** The tile with these games instead, or none if there are none. */
+export function withGames(s: BoardSlot, games: number[]): BoardSlot[] {
+  const [gameId, ...others] = new Set(games);
+  return gameId === undefined ? [] : [{ ...s, gameId, others }];
+}
+
+/** Puts the games of several tiles into the first of them. */
+export function group(f: BoardField, tiles: BoardSlot[]): BoardSlot[] {
+  const [first, ...rest] = [...tiles].sort((a, b) => a.row - b.row || a.col - b.col);
+  return f.slots.flatMap((s) => (s === first ? withGames(first, [first, ...rest].flatMap(gamesOf)) : rest.includes(s) ? [] : [s]));
+}
+
+/** Takes games out of a switcher and gives each a free slot of its own, from
+ * the switcher on. Without room the field grows as little as it can, to a size
+ * that `fits`; null if there is none. A game left alone is a normal tile again. */
+export function release(f: BoardField, tile: BoardSlot, games: number[], fits: (cols: number, rows: number) => boolean) {
+  const others = f.slots.filter((s) => s !== tile);
+  const stays = withGames(tile, gamesOf(tile).filter((g) => !games.includes(g)));
+  if (stays[0] && !stays[0].others?.length) stays[0].size = "normal";
+  const taken = new Set([...others, ...stays].flatMap((s) => area(s).map(String)));
+  const missing = games.length - (f.cols * f.rows - taken.size);
+  let { cols, rows } = f;
+  if (missing > 0) {
+    const wider = f.cols + Math.ceil(missing / f.rows);
+    const taller = f.rows + Math.ceil(missing / f.cols);
+    const sizes = [
+      { cols: wider, rows: f.rows },
+      { cols: f.cols, rows: taller },
+    ].filter((s) => s.cols <= MAX_FIELD_COLS && s.rows <= MAX_FIELD_ROWS && fits(s.cols, s.rows));
+    if (!sizes.length) return null;
+    ({ cols, rows } = sizes.reduce((a, b) => (b.cols * b.rows < a.cols * a.rows ? b : a)));
+  }
+  const free: { col: number; row: number }[] = [];
+  for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) if (!taken.has(String([col, row]))) free.push({ col, row });
+  const after = free.findIndex((s) => s.row > tile.row || (s.row === tile.row && s.col >= tile.col));
+  const spots = after < 0 ? free : [...free.slice(after), ...free.slice(0, after)];
+  const single = games.map((gameId, i): BoardSlot => ({ ...spots[i], gameId, size: "normal" }));
+  return { cols, rows, slots: [...others, ...stays, ...single] };
 }

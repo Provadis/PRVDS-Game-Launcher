@@ -438,6 +438,26 @@ export const en: Record<string, string> = {
   "Banner": "Banner",
   "Größe von {name}": "Size of {name}",
 
+  // Switchers
+  "Mehrere Spiele anklicken, um sie zu einem Switcher zusammenzufassen.": "Click several games to combine them into a switcher.",
+  "Ausgewählte Spiele": "Selected games",
+  "Zu Switcher zusammenfassen": "Combine into a switcher",
+  "Switcher mit {n} Spielen": "Switcher with {n} games",
+  "Spiele im Switcher": "Games in the switcher",
+  "Auflösen": "Split up",
+  "Switcher auflösen": "Split up the switcher",
+  "Switcher aus dem Feld nehmen": "Remove the switcher from the field",
+  "Switcher mit {n} Spielen aus dem Feld nehmen?": "Remove the switcher with {n} games from the field?",
+  "{name} aus dem Switcher herausnehmen": "Take {name} out of the switcher",
+  "Herausnehmen, bleibt im Feld": "Take out, stays in the field",
+  "Weitere Spiele aus der Liste rechts auf den Switcher ziehen.": "Drag more games from the list on the right onto the switcher.",
+  "Für Groß und Banner braucht er freie Plätze daneben oder darunter.": "It needs free slots next to it or below for Large and Banner.",
+  "In diesem Feld ist kein Platz für alle Spiele": "There is no room for all games in this field",
+  "Vorheriges Spiel": "Previous game",
+  "Nächstes Spiel": "Next game",
+  "Vorheriges Spiel im Switcher": "Previous game in the switcher",
+  "Nächstes Spiel im Switcher": "Next game in the switcher",
+
   // Suggestions
   "Vorschläge": "Suggestions",
   "Darstellung": "Appearance",

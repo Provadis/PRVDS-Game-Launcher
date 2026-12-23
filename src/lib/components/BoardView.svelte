@@ -2,17 +2,20 @@
   import { t } from "$lib/i18n.svelte";
   import { onDestroy, untrack } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
+  import { fade } from "svelte/transition";
   import { api } from "$lib/api";
   import { app } from "$lib/state.svelte";
-  import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, TILE_SIZES, statusLabel, type Board, type BoardField, type Game, type TileSize } from "$lib/types";
+  import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, TILE_SIZES, statusLabel, type Board, type BoardField, type BoardSlot, type Game, type TileSize } from "$lib/types";
   import { formatPlaytime, playedLine } from "$lib/format";
   import { auraOf, boardAuraOn, fieldWash, rgba, vivid } from "$lib/aura";
-  import { area, dropSpot, placeFor, replaceAt, span, swapInto } from "$lib/tiles";
+  import { area, dropSpot, gamesOf, group, placeFor, release, replaceAt, span, swapInto } from "$lib/tiles";
   import BackgroundPicker from "./BackgroundPicker.svelte";
   import BoardBackdrop from "./BoardBackdrop.svelte";
   import GameBackdrop from "./GameBackdrop.svelte";
   import Cover from "./Cover.svelte";
   import FieldStylePicker from "./FieldStylePicker.svelte";
+  import Switcher from "./Switcher.svelte";
+  import SwitcherGames from "./SwitcherGames.svelte";
   import Tilt from "./Tilt.svelte";
   import Icon from "./Icon.svelte";
 
@@ -63,25 +66,27 @@
     if (!auto(f)) return f.cols;
     return Math.max(f.cols, Math.ceil(autoGames(f).length / f.rows));
   }
-  /** Every game in a field with its place. */
-  function placed(f: BoardField): { col: number; row: number; size: TileSize; game: Game }[] {
+  /** With more than one game it is a switcher. */
+  type Tile = { col: number; row: number; size: TileSize; games: Game[] };
+  /** Every tile in a field with its place. */
+  function placed(f: BoardField): Tile[] {
     if (auto(f)) {
       const cols = gridCols(f);
-      return autoGames(f).map((game, i) => ({ col: i % cols, row: Math.floor(i / cols), size: "normal", game }));
+      return autoGames(f).map((game, i) => ({ col: i % cols, row: Math.floor(i / cols), size: "normal", games: [game] }));
     }
     return f.slots.flatMap((s) => {
-      const game = app.byId.get(s.gameId);
-      return game ? [{ col: s.col, row: s.row, size: s.size ?? "normal", game }] : [];
+      const games = gamesOf(s).flatMap((id) => app.byId.get(id) ?? []);
+      return games.length ? [{ col: s.col, row: s.row, size: s.size ?? "normal", games }] : [];
     });
   }
-  /** What the slot grid shows, row by row: games and the free slots between. */
-  function cells(f: BoardField): { col: number; row: number; size: TileSize; game: Game | null }[] {
-    const games = placed(f);
-    const taken = new Set(games.flatMap((g) => area(g).map(String)));
-    const out: ReturnType<typeof cells> = [...games];
+  const gameCount = (f: BoardField) => placed(f).reduce((n, p) => n + p.games.length, 0);
+  /** What the slot grid shows, row by row: tiles and the free slots between. */
+  function cells(f: BoardField): Tile[] {
+    const out = placed(f);
+    const taken = new Set(out.flatMap((p) => area(p).map(String)));
     const cols = gridCols(f);
     for (let row = 0; row < f.rows; row++)
-      for (let col = 0; col < cols; col++) if (!taken.has(String([col, row]))) out.push({ col, row, size: "normal", game: null });
+      for (let col = 0; col < cols; col++) if (!taken.has(String([col, row]))) out.push({ col, row, size: "normal", games: [] });
     return out.sort((a, b) => a.row - b.row || a.col - b.col);
   }
   /** What a field that fills itself shows, for the edit mode. */
@@ -109,7 +114,7 @@
     if (!shown) return;
     for (const f of shown.fields) {
       if (!auraOn && f.style !== "border") continue;
-      for (const { game: g } of placed(f)) {
+      for (const g of placed(f).flatMap((p) => p.games)) {
         const k = auraKey(g);
         if (untrack(() => auras[k])) continue;
         auraOf(g).then((rgb) => (auras[k] = rgb));
@@ -123,8 +128,9 @@
   function coloursOf(f: BoardField) {
     // Only what is in view at first counts, so a long collection does not
     // turn into a grey average.
-    return placed(f).flatMap(({ col, size, game }) => {
-      const rgb = col < f.cols ? auras[auraKey(game)] : undefined;
+    return placed(f).flatMap(({ col, size, games }) => {
+      // A switcher counts with its first game, so the field keeps its colours.
+      const rgb = col < f.cols ? auras[auraKey(games[0])] : undefined;
       return rgb ? [{ col: col + (span(size).cols - 1) / 2, rgb }] : [];
     });
   }
@@ -154,10 +160,17 @@
     if (board) draft = structuredClone($state.snapshot(board));
   }
 
-  function cancel() {
+  function endEdit() {
     draft = null;
     styling = null;
     pickingBg = false;
+    unpick();
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (!editing || e.key !== "Escape") return;
+    if (picked) unpick();
+    else endEdit();
   }
 
   async function save() {
@@ -166,9 +179,7 @@
     try {
       const saved = await api.saveBoard($state.snapshot(draft));
       app.boards = app.boards.map((b) => (b.id === saved.id ? saved : b));
-      draft = null;
-      styling = null;
-      pickingBg = false;
+      endEdit();
     } catch (e) {
       app.error(e);
     } finally {
@@ -186,14 +197,23 @@
     return { l: x * STEP, t: y * STEP, r: x * STEP + fieldW(g), b: y * STEP + fieldH(g) };
   }
 
-  function overlaps(f: BoardField, x: number, y: number, cols: number, rows: number) {
-    const a = rect(f, x, y, cols, rows);
-    return (draft?.fields ?? []).some((o) => {
+  /** The fields that `f` would touch in this place and size. */
+  function touching(f: BoardField, cols = f.cols, rows = f.rows) {
+    const a = rect(f, f.x, f.y, cols, rows);
+    return (draft?.fields ?? []).filter((o) => {
       if (o.id === f.id) return false;
       const b = rect(o);
       // Keep at least one grid step between fields.
       return a.l < b.r + STEP && b.l < a.r + STEP && a.t < b.b + STEP && b.t < a.b + STEP;
     });
+  }
+
+  /** Moves the fields that a grown field touches down below it. */
+  function makeRoom(f: BoardField) {
+    for (const o of touching(f)) {
+      o.y = Math.ceil(rect(f).b / STEP) + 1;
+      makeRoom(o);
+    }
   }
 
   /** `source`: what fills the field, "c" and a collection's id or "s" and a status. */
@@ -227,8 +247,9 @@
 
   function removeField(f: BoardField) {
     if (!draft) return;
-    if (!auto(f) && f.slots.length && !confirm(t("Feld „{name}“ mit {n} Spielen entfernen?", { name: f.title || t("ohne Titel"), n: f.slots.length }))) return;
+    if (!auto(f) && f.slots.length && !confirm(t("Feld „{name}“ mit {n} Spielen entfernen?", { name: f.title || t("ohne Titel"), n: gameCount(f) }))) return;
     draft.fields = draft.fields.filter((x) => x.id !== f.id);
+    unpick();
   }
 
   /** Drag a field by its handle (move) or its corner (resize), snapping to
@@ -254,7 +275,7 @@
         f.cols = Math.min(MAX_FIELD_COLS, Math.max(minCols, start.cols + Math.round(dx / (CW + GAP))));
         f.rows = Math.min(MAX_FIELD_ROWS, Math.max(minRows, start.rows + Math.round(dy / (CH + GAP))));
       }
-      dragging = { id: f.id, blocked: overlaps(f, f.x, f.y, f.cols, f.rows) };
+      dragging = { id: f.id, blocked: touching(f).length > 0 };
     };
     const up = () => {
       if (dragging?.blocked) {
@@ -320,6 +341,7 @@
     e.preventDefault();
     const plan = planDrop(f, col, row);
     for (const [field, slots] of plan?.slots ?? []) field.slots = slots;
+    unpick();
     dragEnd();
   }
 
@@ -333,12 +355,81 @@
 
   function take(f: BoardField, at: { col: number; row: number }) {
     f.slots = f.slots.filter((s) => s.col !== at.col || s.row !== at.row);
+    unpick();
+  }
+
+  function removeTile(f: BoardField, tile: Tile) {
+    const n = tile.games.length;
+    if (n > 1 && !confirm(t("Switcher mit {n} Spielen aus dem Feld nehmen?", { n }))) return;
+    take(f, tile);
   }
 
   function resizeTile(f: BoardField, at: { col: number; row: number }, size: TileSize) {
     const slot = slotAt(f, at);
     const place = slot && placeFor(f, slot, size);
     if (slot && place) Object.assign(slot, place, { size });
+    unpick();
+  }
+
+  // ---- switchers -------------------------------------------------------------
+
+  /** Tiles marked for a switcher, all in one field, as "col:row". */
+  let picked = $state<{ field: string; at: string[] } | null>(null);
+  /** The switcher whose games are listed. */
+  let listing = $state<{ field: string; col: number; row: number } | null>(null);
+
+  const isPicked = (f: BoardField, at: string) => picked?.field === f.id && picked.at.includes(at);
+  let pickedField = $derived(draft?.fields.find((f) => f.id === picked?.field));
+  let pickedTiles = $derived(pickedField?.slots.filter((s) => picked?.at.includes(`${s.col}:${s.row}`)) ?? []);
+  let pickedGames = $derived(new Set(pickedTiles.flatMap(gamesOf)).size);
+
+  /** Also closes the list: what they point at may have moved. */
+  function unpick() {
+    picked = null;
+    listing = null;
+  }
+
+  function pick(f: BoardField, at: string) {
+    const now = picked?.field === f.id ? picked.at : [];
+    const next = now.includes(at) ? now.filter((x) => x !== at) : [...now, at];
+    picked = next.length ? { field: f.id, at: next } : null;
+  }
+
+  function makeSwitcher() {
+    if (pickedField && pickedGames > 1) pickedField.slots = group(pickedField, pickedTiles);
+    unpick();
+  }
+
+  /** Puts games of a switcher back into the field, each on its own. */
+  function takeOut(f: BoardField, slot: BoardSlot, games: number[]) {
+    const inWindow = (cols: number) => cols === f.cols || colsW(cols) <= maxW(f.x);
+    const out =
+      release(f, slot, games, (cols, rows) => inWindow(cols) && !touching(f, cols, rows).length) ??
+      // Nothing free around it: other fields move down.
+      release(f, slot, games, (cols) => cols === f.cols) ??
+      release(f, slot, games, () => true);
+    if (!out) return app.error(t("In diesem Feld ist kein Platz für alle Spiele"));
+    Object.assign(f, out);
+    makeRoom(f);
+  }
+
+  function split(f: BoardField, at: { col: number; row: number }) {
+    const slot = slotAt(f, at);
+    if (slot) takeOut(f, slot, gamesOf(slot).slice(1));
+    unpick();
+  }
+
+  /** The game each switcher shows, by tile. */
+  let showing = $state<Record<string, number>>({});
+  const shownGame = (key: string, games: Game[]) => games.find((g) => g.id === showing[key]) ?? games[0];
+
+  /** The tiles under the pointer and with the keyboard focus. */
+  let pointed = $state<string | null>(null);
+  let focused = $state<string | null>(null);
+
+  function show(key: string, game: Game) {
+    showing[key] = game.id;
+    if (pointed === key || focused === key) aim({ key, game });
   }
 
   // ---- background of the game under the pointer --------------------------------
@@ -374,13 +465,14 @@
   $effect(() => {
     void id;
     untrack(() => {
-      draft = null;
+      endEdit();
+      showing = {};
       dropSpotlight();
     });
   });
 </script>
 
-<svelte:window onkeydown={(e) => editing && e.key === "Escape" && cancel()} />
+<svelte:window onkeydown={onKey} />
 
 {#if shown}
   <div class="board-screen" class:has-bg={!!shown.background || gameShown}>
@@ -428,7 +520,7 @@
                 onclose={() => (pickingBg = false)} />
             {/if}
           </span>
-          <button class="btn" onclick={cancel}>{t("Abbrechen")}</button>
+          <button class="btn" onclick={endEdit}>{t("Abbrechen")}</button>
           <button class="btn primary" onclick={save} disabled={saving || !draft.name.trim()}>{saving ? t("Speichert …") : t("Fertig")}</button>
         {:else}
           <h1>{shown.name}</h1>
@@ -439,7 +531,7 @@
       </div>
 
       {#if editing}
-        <p class="muted hint">{t("Spiele aus der Liste rechts in einen Platz ziehen, Felder am Griff verschieben und an der Ecke größer ziehen. Leere Plätze bleiben als Lücke.")}</p>
+        <p class="muted hint">{t("Spiele aus der Liste rechts in einen Platz ziehen, Felder am Griff verschieben und an der Ecke größer ziehen. Leere Plätze bleiben als Lücke.")} {t("Mehrere Spiele anklicken, um sie zu einem Switcher zusammenzufassen.")}</p>
       {/if}
 
       {#if !shown.fields.length && !editing}
@@ -453,7 +545,7 @@
         {#each shown.fields as f (f.id)}
           <section
             class="field {f.style ?? "standard"}"
-            class:styling={styling === f.id}
+            class:styling={styling === f.id || listing?.field === f.id}
             class:dragging={dragging?.id === f.id}
             class:blocked={dragging?.id === f.id && dragging.blocked}
             style="left: {f.x * STEP}px; top: {f.y * STEP}px; width: {fieldW(f)}px; height: {fieldH(f)}px{washOf(f) ? `; background-image: ${washOf(f)}` : ''}{borderOf(f) ? `; --edge: ${borderOf(f)}` : ''}" aria-label={f.title || t("Feld")}>
@@ -465,11 +557,11 @@
                 <input class="title-input" bind:value={f.title} placeholder={t("Titel")} aria-label={t("Titel des Felds")} />
                 {#if auto(f)}<span class="badge small" title={t("Füllt sich von selbst")}>{autoLabel(f)}</span>{/if}
                 <span class="muted size">{f.cols} × {f.rows}</span>
-                <button class="icon-btn" class:on={styling === f.id} aria-expanded={styling === f.id} onclick={() => (styling = styling === f.id ? null : f.id)} aria-label={t("Stil des Felds")} title={t("Stil des Felds")}><Icon name="palette" size={16} /></button>
+                <button class="icon-btn" class:on={styling === f.id} aria-expanded={styling === f.id} onclick={() => { styling = styling === f.id ? null : f.id; listing = null; }} aria-label={t("Stil des Felds")} title={t("Stil des Felds")}><Icon name="palette" size={16} /></button>
                 <button class="icon-btn" onclick={() => removeField(f)} aria-label={t("Feld entfernen")} title={t("Feld entfernen")}><Icon name="trash" size={15} /></button>
               {:else}
                 <h2>{f.title}</h2>
-                {@const n = placed(f).length}
+                {@const n = gameCount(f)}
                 <span class="muted">{n === 1 ? t("1 Spiel") : t("{n} Spiele", { n })}</span>
               {/if}
             </header>
@@ -481,9 +573,22 @@
                 }}
                 onclose={() => (styling = null)} />
             {/if}
+            {#if editing && listing?.field === f.id}
+              {@const at = listing}
+              {@const slot = slotAt(f, at)}
+              {#if slot?.others?.length}
+                <SwitcherGames
+                  games={gamesOf(slot).flatMap((id) => app.byId.get(id) ?? [])}
+                  ontake={(g) => takeOut(f, slot, [g.id])}
+                  onsplit={() => split(f, at)}
+                  onclose={() => (listing = null)} />
+              {/if}
+            {/if}
             <div class="slots" class:scrolls={scrolls(f)} use:sideScroll style="grid-template-columns: repeat({gridCols(f)}, var(--cw)); grid-template-rows: repeat({f.rows}, var(--ch))">
-              {#each cells(f) as { col, row, size, game: g } (`${col}:${row}`)}
+              {#each cells(f) as { col, row, size, games } (`${col}:${row}`)}
                 {@const sp = span(size)}
+                {@const key = `${f.id}:${col}:${row}`}
+                {@const g = editing ? games[0] : shownGame(key, games)}
                 <div
                   class="slot"
                   class:filled={!!g}
@@ -501,31 +606,62 @@
                   {#if g}
                     {@const aura = auraFor(g)}
                     {@const large = size !== "normal"}
-                    {@const key = `${f.id}:${col}:${row}`}
+                    {@const several = games.length > 1}
+                    {@const marked = editing && isPicked(f, `${col}:${row}`)}
+                    {@const soft = several && !editing && !prefersReducedMotion.current}
                     {#snippet art()}
-                      <Cover game={g} showBadge={false} radius={large ? 14 : 10} fill={large} wide={size === "banner"} title={!large} />
-                      {#if large || !editing}
-                        <span class="caption {size}"><span class="cname">{g.name}</span><span class="cline">{!g.installed ? t("Nicht installiert") : large ? playedLine(g) : playtimeOf(g)}</span></span>
-                      {/if}
+                      {#key g.id}
+                        <!-- The old game stays below until the new one covers it. -->
+                        <span class="layer" class:dim={!g.installed} in:fade={{ duration: soft ? 600 : 0 }} out:fade={{ delay: soft ? 300 : 0, duration: soft ? 400 : 0 }}>
+                          <Cover game={g} showBadge={false} radius={large ? 14 : 10} fill={large} wide={size === "banner"} title={!large} />
+                          {#if large || !editing}
+                            <span class="caption {size}"><span class="cname">{g.name}</span><span class="cline">{!g.installed ? t("Nicht installiert") : large ? playedLine(g) : playtimeOf(g)}</span></span>
+                          {/if}
+                        </span>
+                      {/key}
                     {/snippet}
                     <div
                       class="game"
-                      class:dim={!g.installed}
+                      class:several
+                      class:marked
                       class:glow={!!aura}
                       class:back={gameShown && spot && spot.key !== key}
                       style="--radius: {large ? 14 : 10}px{aura ? `; --aura: ${rgba(aura, 1)}` : ''}"
                       draggable={editing && !auto(f)}
                       ondragstart={(e) => dragGame(e, g.id, { field: f.id, col, row, size })}
                       ondragend={dragEnd}
-                      onpointerenter={() => aim({ key, game: g })}
-                      onpointerleave={() => aim(null)}
-                      onfocusin={(e) => (e.target as Element).matches(":focus-visible") && aim({ key, game: g })}
-                      onfocusout={() => aim(null)}
+                      onpointerenter={() => {
+                        pointed = key;
+                        aim({ key, game: g });
+                      }}
+                      onpointerleave={() => {
+                        pointed = null;
+                        aim(null);
+                      }}
+                      onfocusin={(e) => {
+                        if (!(e.target as Element).matches(":focus-visible")) return;
+                        focused = key;
+                        aim({ key, game: g });
+                      }}
+                      onfocusout={() => {
+                        focused = null;
+                        aim(null);
+                      }}
                       role="presentation">
                       {#if editing}
                         {@render art()}
                         {#if !auto(f)}
-                          <button class="remove" onclick={() => take(f, { col, row })} aria-label={t("{name} aus dem Feld nehmen", { name: g.name })} title={t("Entfernen")}><Icon name="close" size={14} /></button>
+                          <button class="pick" aria-pressed={marked} onclick={() => pick(f, `${col}:${row}`)} aria-label={t("{name} auswählen", { name: several ? t("Switcher mit {n} Spielen", { n: games.length }) : g.name })}>
+                            {#if marked}<span class="tick"><Icon name="check" size={20} stroke={3} /></span>{/if}
+                          </button>
+                          {#if several}
+                            {@const open = listing?.field === f.id && listing.col === col && listing.row === row}
+                            <span class="switcher">
+                              <button aria-expanded={open} onclick={() => { listing = open ? null : { field: f.id, col, row }; styling = null; }} aria-label={t("Spiele im Switcher")} title={t("Spiele im Switcher")}><Icon name="layers" size={15} />{games.length}</button>
+                              <button onclick={() => split(f, { col, row })} title={t("Switcher auflösen")}>{t("Auflösen")}</button>
+                            </span>
+                          {/if}
+                          <button class="remove" onclick={() => removeTile(f, { col, row, size, games })} aria-label={several ? t("Switcher aus dem Feld nehmen") : t("{name} aus dem Feld nehmen", { name: g.name })} title={t("Entfernen")}><Icon name="close" size={14} /></button>
                           {@const sizes = TILE_SIZES.filter((s) => s.id === size || placeFor(f, { col, row, gameId: g.id, size }, s.id))}
                           {#if sizes.length > 1}
                             <span class="sizes" role="group" aria-label={t("Größe von {name}", { name: g.name })}>
@@ -542,6 +678,9 @@
                             <span class="veil"></span>
                           </button>
                           {#snippet overlay()}
+                            {#if several}
+                              <Switcher {games} index={games.indexOf(g)} wide={size === "banner"} held={pointed === key || focused === key} onshow={(game) => show(key, game)} />
+                            {/if}
                             <button class="play" onclick={() => app.launch(g.id)} aria-label={t("{name} spielen", { name: g.name })} title={t("Spielen")}>
                               <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
                             </button>
@@ -566,6 +705,14 @@
         {/each}
       </div>
     </main>
+
+    {#if picked}
+      <div class="pickbar" role="toolbar" aria-label={t("Ausgewählte Spiele")}>
+        <span role="status">{pickedGames === 1 ? t("1 ausgewählt") : t("{n} ausgewählt", { n: pickedGames })}</span>
+        <button class="btn primary" disabled={pickedTiles.length < 2 || pickedGames < 2} onclick={makeSwitcher}><Icon name="layers" size={16} />{t("Zu Switcher zusammenfassen")}</button>
+        <button class="btn icon" onclick={unpick} aria-label={t("Auswahl aufheben")} title={t("Auswahl aufheben")}><Icon name="close" size={16} /></button>
+      </div>
+    {/if}
 
     {#if editing}
       <aside
@@ -765,7 +912,9 @@
     opacity: 0.4;
     z-index: -1;
     pointer-events: none;
-    transition: opacity 0.2s;
+    transition:
+      opacity 0.2s,
+      background-color 0.6s;
   }
   .game.glow:hover::before {
     opacity: 0.65;
@@ -972,6 +1121,90 @@
     background: var(--accent);
     color: var(--on-accent);
   }
+  .pick {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    cursor: inherit;
+    display: grid;
+    place-items: center;
+  }
+  .pick:hover {
+    box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.5);
+  }
+  .marked .pick {
+    background: color-mix(in srgb, var(--accent) 24%, transparent);
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+  .tick {
+    width: 38px;
+    height: 38px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--on-accent);
+    display: grid;
+    place-items: center;
+  }
+  .switcher {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 10px;
+    background: rgba(10, 11, 14, 0.85);
+    max-width: 150px;
+  }
+  .switcher button {
+    height: 26px;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .switcher button:last-child {
+    flex: 1;
+  }
+  .switcher button:hover,
+  .switcher button[aria-expanded="true"] {
+    background: rgba(255, 255, 255, 0.16);
+  }
+  /* Room for the buttons below. */
+  .editing .several .caption {
+    padding-bottom: 46px;
+  }
+  .pickbar {
+    position: absolute;
+    left: calc((100% - 320px) / 2);
+    bottom: 24px;
+    transform: translateX(-50%);
+    z-index: 3;
+    width: max-content;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px 12px 20px;
+    border-radius: 18px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 18px 50px rgb(0 0 0 / 0.55);
+    font-weight: 600;
+  }
+  .pickbar .btn.icon {
+    padding: 9px;
+  }
   .plus {
     color: var(--text-muted);
     font-size: 26px;
@@ -1000,7 +1233,11 @@
     opacity: 0;
     transition-duration: 0.2s;
   }
-  .game.dim :global(.cover) {
+  .layer {
+    position: absolute;
+    inset: 0;
+  }
+  .layer.dim :global(.cover) {
     opacity: 0.45;
     filter: grayscale(0.8);
   }

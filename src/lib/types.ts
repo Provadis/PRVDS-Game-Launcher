@@ -389,6 +389,8 @@ export interface BoardSlot {
   gameId: number;
   /** Set for large tiles; `col` and `row` are their top left corner. */
   size?: TileSize;
+  /** Not empty: the tile is a switcher that goes through `gameId` and then these. */
+  others?: number[];
 }
 
 export type TileSize = "normal" | "big" | "banner";
