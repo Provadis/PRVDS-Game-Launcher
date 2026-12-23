@@ -1,39 +1,23 @@
 import { api } from "./api";
 import { app } from "./state.svelte";
+import { readPref, writePref } from "./prefs";
 import type { UpdateChannel } from "./types";
 import { t } from "./i18n.svelte";
 
-// Per-device preferences; losing them only resets to the defaults.
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function write(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Storage unavailable: the choice lasts for this session only.
-  }
-}
-
 export function updateChannel(): UpdateChannel {
-  return read("updateChannel") === "dev" ? "dev" : "stable";
+  return readPref("updateChannel") === "dev" ? "dev" : "stable";
 }
 
 export function setUpdateChannel(c: UpdateChannel) {
-  write("updateChannel", c);
+  writePref("updateChannel", c);
 }
 
 export function autoCheckUpdates(): boolean {
-  return read("autoCheckUpdates") !== "false";
+  return readPref("autoCheckUpdates") !== "false";
 }
 
 export function setAutoCheckUpdates(on: boolean) {
-  write("autoCheckUpdates", String(on));
+  writePref("autoCheckUpdates", String(on));
 }
 
 /** Quiet check at start-up: only speaks up when there is something new. */

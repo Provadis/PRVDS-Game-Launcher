@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
   import { formatDuration } from "$lib/format";
   import "../app.css";
   import { onMount } from "svelte";
@@ -13,27 +12,48 @@
   import LauncherImport from "$lib/components/LauncherImport.svelte";
   import BoardView from "$lib/components/BoardView.svelte";
   import Settings from "$lib/components/Settings.svelte";
+  import Recovery from "$lib/components/Recovery.svelte";
   import Toasts from "$lib/components/Toasts.svelte";
   import LaunchCountdown from "$lib/components/LaunchCountdown.svelte";
   import QuickLaunch from "$lib/components/QuickLaunch.svelte";
   import { watchArt } from "$lib/artwork";
   import { checkOnStart } from "$lib/updates";
   import { syncOnStart } from "$lib/launchers";
+  import { api } from "$lib/api";
+  import { reloadLang, t } from "$lib/i18n.svelte";
+  import { loadPrefs, writePref } from "$lib/prefs";
   import { openHome } from "$lib/home";
 
-  onMount(() => {
+  /** Why the library can't be opened; the app only offers a way out then. */
+  let problem = $state<string | null>(null);
+  let ready = $state(false);
+  let stopArt = () => {};
+
+  async function startApp() {
+    problem = null;
     try {
-      const saved = JSON.parse(localStorage.getItem("layout") ?? "null");
-      if (saved?.mode) app.layout = saved;
-    } catch {
-      // Storage unavailable: keep defaults.
-    }
-    app.load().then(() => {
+      await loadPrefs();
+      reloadLang();
+      app.loadLayout();
+      await app.load();
+      ready = true;
       openHome();
-      return syncOnStart();
-    }).catch((e) => app.error(e));
+    } catch (e) {
+      app.error(e);
+    }
     setTimeout(checkOnStart, 3000);
-    const stopArt = watchArt();
+    stopArt = watchArt();
+    await syncOnStart();
+  }
+
+  onMount(() => {
+    api.startupProblem().then(
+      (p) => {
+        if (p === null) startApp();
+        else problem = p;
+      },
+      (e) => app.error(e),
+    );
     const unlisten = [
       listen<Game>("game-updated", (e) => app.upsert(e.payload)),
       listen<LaunchProgress | null>("launch-progress", (e) => app.setLaunchProgress(e.payload)),
@@ -65,13 +85,10 @@
     };
   });
 
+  // Not before the stored settings are in, or the defaults would replace them.
   $effect(() => {
     const json = JSON.stringify(app.layout);
-    try {
-      localStorage.setItem("layout", json);
-    } catch {
-      // ignore
-    }
+    if (ready) writePref("layout", json);
   });
 
   // Re-run the query whenever filters, the source or the library change.
@@ -79,6 +96,7 @@
     JSON.stringify(app.query);
     void app.source;
     void app.games;
+    if (problem !== null) return;
     const t = setTimeout(() => app.refreshVisible(), 60);
     return () => clearTimeout(t);
   });
@@ -105,7 +123,9 @@
 />
 
 <div class="app">
-  {#if app.screen.kind === "import"}
+  {#if problem !== null}
+    <Recovery {problem} onopen={startApp} />
+  {:else if app.screen.kind === "import"}
     {#if app.screen.from === "launchers"}
       <LauncherImport />
     {:else}

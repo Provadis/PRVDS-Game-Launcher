@@ -412,6 +412,47 @@ export const en: Record<string, string> = {
   "Bitte ein Programm auswählen": "Please pick a program",
   "Der Link muss mit http:// oder https:// beginnen": "The link must start with http:// or https://",
 
+  // Backups
+  "Sicherungen": "Backups",
+  "Sichert Spiele, Boards, Sammlungen, Tags, Bookmarks, Spielzeiten und Einstellungen automatisch: einmal am Tag, wenn sich etwas geändert hat, und vor Updates, die die Datenbank umbauen. Cover und eigene Hintergründe sind nicht dabei.":
+    "Backs up games, boards, collections, tags, bookmarks, playtimes and settings automatically: once a day if something changed, and before updates that change the database. Covers and your own backgrounds are not included.",
+  "Die Sicherungen liegen auf demselben Laufwerk wie die Bibliothek und schützen deshalb nicht vor einem Defekt des Laufwerks.":
+    "Backups are on the same drive as the library, so they don't protect against a broken drive.",
+  "Noch keine Sicherung vorhanden.": "No backups yet.",
+  "Jetzt sichern": "Back up now",
+  "Sichert …": "Backing up …",
+  "Sicherung angelegt": "Backup created",
+  "Wiederherstellen": "Restore",
+  "Stellt wieder her …": "Restoring …",
+  "Tägliche Sicherung": "Daily backup",
+  "Vor einem Update": "Before an update",
+  "Von Hand": "Manual",
+  "Vor dem Wiederherstellen": "Before restoring",
+  "Alle anzeigen ({n})": "Show all ({n})",
+  "Sicherung vom {date} wiederherstellen": "Restore backup from {date}",
+  "Bibliothek auf den Stand vom {date} zurücksetzen? Der jetzige Stand wird vorher gesichert.":
+    "Reset the library to how it was on {date}? The current state is backed up first.",
+  "Sicherung vom {date} wiederhergestellt": "Backup from {date} restored",
+  "Diese Sicherung gibt es nicht mehr": "This backup no longer exists",
+  "Diese Sicherung ist beschädigt": "This backup is damaged",
+  "Diese Sicherung stammt aus einer neueren Version der App": "This backup comes from a newer version of the app",
+  "Bitte erst das laufende Spiel beenden": "Please quit the running game first",
+  "Die Bibliothek ist nicht geöffnet": "The library is not open",
+  "Seit der Sicherung wurden Verknüpfungen verschoben": "Shortcuts were moved since the backup",
+  "Diese Spiele stehen in der Bibliothek, ihre Verknüpfung liegt aber nicht mehr im App-Ordner:":
+    "These games are in the library, but their shortcut is no longer in the app folder:",
+  "Diese Verknüpfungen liegen im App-Ordner, gehören aber zu keinem Spiel in der Bibliothek:":
+    "These shortcuts are in the app folder, but belong to no game in the library:",
+  "Verstanden": "Got it",
+  "Die Bibliothek lässt sich nicht öffnen": "The library can't be opened",
+  "Deine Daten sind nicht gelöscht. Du kannst es noch einmal versuchen oder eine Sicherung wiederherstellen. Die bisherige Datei bleibt dabei im Datenordner erhalten.":
+    "Your data has not been deleted. You can try again or restore a backup. The current file is kept in the data folder.",
+  "Es gibt keine Sicherung, die sich wiederherstellen lässt.": "There is no backup to restore.",
+  "Erneut versuchen": "Try again",
+  "Mit leerer Bibliothek starten": "Start with an empty library",
+  "Mit einer leeren Bibliothek starten? Die bisherige Datei bleibt im Datenordner erhalten.":
+    "Start with an empty library? The current file is kept in the data folder.",
+
   // Game folders
   "Spiele-Ordner": "Game folders",
   "Füge Ordner hinzu, in denen Spiele liegen, die kein Launcher kennt, zum Beispiel auf einer zweiten Festplatte. Der Dienst wird automatisch erkannt. Stimmt er nicht, kannst du ihn hier für den ganzen Ordner ändern, für einzelne Spiele beim Einlesen oder in den Spieldetails.":

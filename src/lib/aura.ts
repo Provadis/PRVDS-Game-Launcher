@@ -1,22 +1,15 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { placeholderColors } from "./format";
+import { readPref, writePref } from "./prefs";
 import type { Game } from "./types";
 
 /** Whether boards are tinted with their covers' colours (default on). */
 export function boardAuraOn(): boolean {
-  try {
-    return localStorage.getItem("boardAura") !== "false";
-  } catch {
-    return true;
-  }
+  return readPref("boardAura") !== "false";
 }
 
 export function setBoardAura(on: boolean) {
-  try {
-    localStorage.setItem("boardAura", String(on));
-  } catch {
-    // Storage unavailable: the choice lasts for this session only.
-  }
+  writePref("boardAura", String(on));
 }
 
 type Rgb = [number, number, number];

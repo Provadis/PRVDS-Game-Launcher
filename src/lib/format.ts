@@ -33,6 +33,23 @@ export function relativeDay(ts: number | null, now = Date.now() / 1000): string 
   return days < 730 ? t("vor 1 Jahr") : t("vor {n} Jahren", { n: Math.floor(days / 365) });
 }
 
+/** Date and time, e.g. "23. Dez. 2026, 18:30". */
+export function formatDateTime(ts: number): string {
+  return new Date(ts * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** Size with the unit that fits, counted like Windows does (1024). */
+export function formatBytes(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (bytes >= 1024 && i < units.length - 1) {
+    bytes /= 1024;
+    i++;
+  }
+  const digits = i === 0 || bytes >= 100 ? 0 : 1;
+  return `${bytes.toLocaleString(locale(), { maximumFractionDigits: digits })} ${units[i]}`;
+}
+
 export function formatDate(ts: number): string {
   return new Date(ts * 1000).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 }

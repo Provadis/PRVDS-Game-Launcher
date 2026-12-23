@@ -4,6 +4,7 @@ import type {
   ArtKind,
   ArtOption,
   ArtworkKeys,
+  BackupInfo,
   Board,
   BookmarkInput,
   Candidate,
@@ -19,6 +20,7 @@ import type {
   SavedView,
   Session,
   Settings,
+  ShortcutDifferences,
   SyncReport,
   UpdateChannel,
   UpdateCheck,
@@ -93,5 +95,14 @@ export const api = {
   saveKeys: (keys: ArtworkKeys) => invoke<void>("save_keys", { keys }),
   checkUpdate: (channel: UpdateChannel) => invoke<UpdateCheck>("check_update", { channel }),
   installUpdate: () => invoke<void>("install_update"),
+  getPrefs: () => invoke<Record<string, string>>("get_prefs"),
+  setPref: (key: string, value: string | null) => invoke<void>("set_pref", { key, value }),
+  listBackups: () => invoke<BackupInfo[]>("list_backups"),
+  createBackup: () => invoke<BackupInfo>("create_backup"),
+  restoreBackup: (name: string) => invoke<ShortcutDifferences>("restore_backup", { name }),
+  /** Why the library could not be opened at the start, if so. */
+  startupProblem: () => invoke<string | null>("startup_problem"),
+  /** Tries again, or starts an empty library and keeps the unreadable file. */
+  reopenLibrary: (fresh: boolean) => invoke<void>("reopen_library", { fresh }),
   openDataFolder: () => invoke<void>("open_data_folder"),
 };

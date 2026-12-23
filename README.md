@@ -57,6 +57,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | 🖼️ **Cover und Infos** | Offizielle Store-Bilder von Steam und Epic, dazu optional IGDB und SteamGridDB. Eigene Bilder gehen per Klick oder Drag & Drop. |
 | 📁 **Sammlungen und Ansichten** | Sammlungen per Drag & Drop, gespeicherte Ansichten mit Filter, Sortierung und Layout. |
 | 🌍 **Deutsch und Englisch** | Umschaltbar in den Einstellungen. Beim ersten Start gilt die Windows-Sprache. |
+| 💾 **Sicherungen** | Sichert die Bibliothek einmal am Tag und vor jedem Datenbank-Umbau, mit „Wiederherstellen“ in den Einstellungen. |
 | 🔄 **Updates** | Sucht auf Wunsch beim Start nach neuen Versionen, mit den Kanälen „Stabil“ und „Dev“. Alle Updates sind signiert. |
 
 ## 📸 Screenshots
@@ -146,6 +147,8 @@ Bildauswahl stehen sie mit Quelle und Datum unter „Frühere Bilder“, ein Kli
 
 - Alle Daten bleiben lokal unter `%APPDATA%\PRVDS\GameLauncher`: Datenbank, verschobene Verknüpfungen,
   Import-Journal, Cover und eigene Hintergründe.
+- Sicherungen der Datenbank liegen im Unterordner `backups`: die letzten 7 täglichen, je 3 vor Updates und vor dem
+  Wiederherstellen und 10 von Hand angelegte. Cover und eigene Hintergründe sind nicht dabei.
 - Die Launcher werden nur gelesen (Installationsdaten, Registry). Die App ändert dort nichts und meldet sich nirgends an.
 - API-Keys für SteamGridDB und IGDB landen in der Windows-Anmeldeinformationsverwaltung, nie in Dateien.
 - Die App ruft nur diese Dienste auf: Steam (Cover und Infos), SteamGridDB und IGDB (nur mit eigenem Key)

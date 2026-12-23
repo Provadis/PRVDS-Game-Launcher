@@ -1,5 +1,6 @@
 import { api } from "./api";
 import { emptyQuery, type Board, type Collection, type Game, type GameQuery, type LaunchProgress, type Layout, type SavedView } from "./types";
+import { readPref } from "./prefs";
 import { t } from "./i18n.svelte";
 
 export type Screen =
@@ -65,6 +66,16 @@ class AppState {
     this.tags = tags;
     this.running = running;
     this.loaded = true;
+  }
+
+  /** Takes over the stored layout of the library. */
+  loadLayout() {
+    try {
+      const saved = JSON.parse(readPref("layout") ?? "null");
+      if (saved?.mode) this.layout = saved;
+    } catch {
+      // Unreadable: keep the current one.
+    }
   }
 
   async reloadMeta() {

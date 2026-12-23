@@ -1,14 +1,11 @@
 import { en } from "./i18n-en";
+import { readPref, writePref } from "./prefs";
 
 export type Lang = "de" | "en";
 
 function initial(): Lang {
-  try {
-    const saved = localStorage.getItem("lang");
-    if (saved === "de" || saved === "en") return saved;
-  } catch {
-    // Storage unavailable: fall back to the system language.
-  }
+  const saved = readPref("lang");
+  if (saved === "de" || saved === "en") return saved;
   return typeof navigator !== "undefined" && !navigator.language.toLowerCase().startsWith("de") ? "en" : "de";
 }
 
@@ -22,11 +19,13 @@ if (typeof document !== "undefined") document.documentElement.lang = i18n.lang;
 export function setLang(lang: Lang) {
   i18n.lang = lang;
   document.documentElement.lang = lang;
-  try {
-    localStorage.setItem("lang", lang);
-  } catch {
-    // Storage unavailable: the choice lasts for this session only.
-  }
+  writePref("lang", lang);
+}
+
+/** Applies the stored language again, after the settings were loaded. */
+export function reloadLang() {
+  i18n.lang = initial();
+  document.documentElement.lang = i18n.lang;
 }
 
 /**
