@@ -13,6 +13,7 @@
   import BoardView from "$lib/components/BoardView.svelte";
   import Settings from "$lib/components/Settings.svelte";
   import Recovery from "$lib/components/Recovery.svelte";
+  import TrayDialog from "$lib/components/TrayDialog.svelte";
   import Toasts from "$lib/components/Toasts.svelte";
   import LaunchCountdown from "$lib/components/LaunchCountdown.svelte";
   import QuickLaunch from "$lib/components/QuickLaunch.svelte";
@@ -27,6 +28,8 @@
   /** Why the library can't be opened; the app only offers a way out then. */
   let problem = $state<string | null>(null);
   let ready = $state(false);
+  /** The first time the window is closed. */
+  let explainTray = $state(false);
   let stopArt = () => {};
 
   async function startApp() {
@@ -60,15 +63,17 @@
       listen<{ name: string; error: string }>("bookmark-failed", (e) =>
         app.toast(t("„{name}“ konnte nicht geöffnet werden: {error}", e.payload), "error"),
       ),
+      listen("explain-tray", () => (explainTray = true)),
       listen<TrackerEvent>("tracker", (e) => {
         const ev = e.payload;
         const name = app.byId.get(ev.gameId)?.name ?? t("Spiel");
+        if (ev.type === "progress") return;
         if (ev.type === "started") {
           if (!app.running.includes(ev.gameId)) app.running.push(ev.gameId);
         } else {
           app.running = app.running.filter((id) => id !== ev.gameId);
           if (ev.type === "ended") {
-            const mins = Math.max(1, Math.round((ev.endedAt - ev.startedAt) / 60));
+            const mins = Math.max(1, Math.round(ev.durationSecs / 60));
             app.toast(t("{name}: {time} gespielt", { name, time: formatDuration(mins * 60) }));
           } else {
             app.toast(t("{name}: Spielzeit konnte nicht gemessen werden. Trag in den Spieldetails die Exe ein.", { name }), "error", {
@@ -83,6 +88,10 @@
       stopArt();
       unlisten.forEach((p) => p.then((f) => f()));
     };
+  });
+
+  $effect(() => {
+    api.setTrayTexts(t("Öffnen"), t("Beenden")).catch(() => {});
   });
 
   // Not before the stored settings are in, or the defaults would replace them.
@@ -148,6 +157,7 @@
 </div>
 <Toasts />
 {#if app.launching}<LaunchCountdown {...app.launching} />{/if}
+{#if explainTray}<TrayDialog onclose={() => (explainTray = false)} />{/if}
 {#if app.quickOpen}<QuickLaunch />{/if}
 
 <style>

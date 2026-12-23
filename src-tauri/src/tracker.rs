@@ -50,31 +50,36 @@ pub fn spawn(app: AppHandle) {
             let snapshot = procs.snapshot();
             let events = state.tracker.lock().unwrap().tick(&snapshot, now());
             for ev in events {
-                let lib = state.lib.lock().unwrap();
-                let changed = match ev {
-                    TrackerEvent::Started {
-                        game_id,
-                        at,
-                        detected: true,
-                    } => lib.record_launch(game_id, at).is_ok(),
-                    TrackerEvent::Ended {
-                        game_id,
-                        started_at,
-                        ended_at,
-                    } => lib.add_session(game_id, started_at, ended_at).is_ok(),
-                    _ => false,
-                };
-                let game_id = match ev {
-                    TrackerEvent::Started { game_id, .. }
-                    | TrackerEvent::Ended { game_id, .. }
-                    | TrackerEvent::NotDetected { game_id } => game_id,
-                };
-                if changed && let Ok(game) = lib.game(game_id) {
-                    let _ = app.emit("game-updated", game);
-                }
-                drop(lib);
-                let _ = app.emit("tracker", ev);
+                record(&app, ev);
             }
         }
     });
+}
+
+fn record(app: &AppHandle, ev: TrackerEvent) {
+    let state = app.state::<AppState>();
+    let lib = state.lib.lock().unwrap();
+    let changed = lib.track(&ev).unwrap_or(false);
+    let game_id = match ev {
+        TrackerEvent::Started { game_id, .. }
+        | TrackerEvent::Progress { game_id, .. }
+        | TrackerEvent::Ended { game_id, .. }
+        | TrackerEvent::NotDetected { game_id } => game_id,
+    };
+    if changed && let Ok(game) = lib.game(game_id) {
+        let _ = app.emit("game-updated", game);
+    }
+    drop(lib);
+    let _ = app.emit("tracker", ev);
+}
+
+/// Saves where running sessions stand, before the app ends. They stay open,
+/// so the next start can continue them.
+pub fn save(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let sessions = state.tracker.lock().unwrap().progress();
+    let lib = state.lib.lock().unwrap();
+    for s in &sessions {
+        let _ = lib.track(s);
+    }
 }

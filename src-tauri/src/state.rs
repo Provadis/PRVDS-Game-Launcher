@@ -43,6 +43,8 @@ impl AppState {
                 Ok(lib) => (lib, None),
                 Err(e) => (Library::open_in_memory()?, Some(e.to_string())),
             };
+        let mut tracker = Tracker::new();
+        tracker.resume(lib.open_sessions()?);
         let secrets = SecretStore::new(&data_dir);
         let art = ArtClient::new(secrets.load());
         Ok(Self {
@@ -50,7 +52,7 @@ impl AppState {
             importer,
             art,
             secrets,
-            tracker: Mutex::new(Tracker::new()),
+            tracker: Mutex::new(tracker),
             launches: LaunchGate::default(),
             backups,
             problem: Mutex::new(problem),

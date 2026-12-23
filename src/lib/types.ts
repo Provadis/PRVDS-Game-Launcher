@@ -254,8 +254,9 @@ export interface ShortcutDifferences {
 }
 
 export type TrackerEvent =
-  | { type: "started"; gameId: number; at: number; detected: boolean }
-  | { type: "ended"; gameId: number; startedAt: number; endedAt: number }
+  | { type: "started"; gameId: number; at: number; detected: boolean; resumed: boolean; durationSecs: number }
+  | { type: "progress"; gameId: number; seenAt: number; durationSecs: number }
+  | { type: "ended"; gameId: number; startedAt: number; endedAt: number; durationSecs: number }
   | { type: "notDetected"; gameId: number };
 
 export type UpdateChannel = "stable" | "dev";

@@ -104,5 +104,10 @@ export const api = {
   startupProblem: () => invoke<string | null>("startup_problem"),
   /** Tries again, or starts an empty library and keeps the unreadable file. */
   reopenLibrary: (fresh: boolean) => invoke<void>("reopen_library", { fresh }),
+  hideWindow: () => invoke<void>("hide_window"),
+  quitApp: () => invoke<void>("quit_app"),
+  setTrayTexts: (open: string, quit: string) => invoke<void>("set_tray_texts", { open, quit }),
+  getAutostart: () => invoke<boolean>("get_autostart"),
+  setAutostart: (on: boolean) => invoke<void>("set_autostart", { on }),
   openDataFolder: () => invoke<void>("open_data_folder"),
 };

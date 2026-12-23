@@ -17,11 +17,13 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 launcher-core = { path = "../crates/launcher-core" }
-tauri = { version = "2", features = ["protocol-asset"] }
+tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 open = "5"
 dirs = "6"
 tauri-plugin-updater = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
 time = { version = "0.3", features = ["formatting"] }

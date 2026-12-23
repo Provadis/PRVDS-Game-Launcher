@@ -21,6 +21,12 @@ use crate::util::{file_name_of, path_starts_with};
 
 pub const START_TIMEOUT: i64 = 180;
 pub const END_GRACE: i64 = 20;
+/// Running sessions are saved this often.
+pub const SAVE_INTERVAL: i64 = 300;
+/// A longer gap between two looks at the processes counts as standby.
+const STANDBY_GAP: i64 = 60;
+/// Process start times are only exact to the second or so.
+const RESUME_SLACK: i64 = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcInfo {
@@ -149,12 +155,25 @@ pub enum TrackerEvent {
         game_id: i64,
         at: i64,
         detected: bool,
+        /// The app was restarted meanwhile; its session goes on.
+        resumed: bool,
+        /// Seconds played so far.
+        duration_secs: i64,
+    },
+    /// Where a running session stands, so little is lost if the app dies.
+    #[serde(rename_all = "camelCase")]
+    Progress {
+        game_id: i64,
+        seen_at: i64,
+        duration_secs: i64,
     },
     #[serde(rename_all = "camelCase")]
     Ended {
         game_id: i64,
         started_at: i64,
         ended_at: i64,
+        /// Seconds played, without standby.
+        duration_secs: i64,
     },
     /// No game process appeared after the launch.
     #[serde(rename_all = "camelCase")]
@@ -167,6 +186,40 @@ struct Watch {
     launched_at: i64,
     started_at: Option<i64>,
     last_seen: i64,
+    /// Seconds played up to `last_seen`.
+    played: i64,
+    /// Seconds of standby since `last_seen`.
+    slept: i64,
+    /// When the session was last saved.
+    saved_at: i64,
+}
+
+impl Watch {
+    fn new(matcher: Matcher, launched_at: i64, started_at: Option<i64>, now: i64) -> Self {
+        Self {
+            matcher,
+            launched_at,
+            started_at,
+            last_seen: now,
+            played: started_at.map_or(0, |at| (now - at).max(0)),
+            slept: 0,
+            saved_at: now,
+        }
+    }
+
+    /// Seconds since the game was last seen, without standby.
+    fn unseen_for(&self, now: i64) -> i64 {
+        now - self.last_seen - self.slept
+    }
+}
+
+/// A session the app did not get to finish, as it was last saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenSession {
+    pub game_id: i64,
+    pub started_at: i64,
+    pub seen_at: i64,
+    pub duration_secs: i64,
 }
 
 #[derive(Debug, Default)]
@@ -177,6 +230,10 @@ pub struct Tracker {
     /// Bookmarked programs (lower case paths). One that lives in a game's
     /// folder, like a mod tool, is not the game.
     helpers: HashSet<String>,
+    /// Sessions from before the app was restarted, until the first look at
+    /// the processes tells whether they go on.
+    unfinished: Vec<OpenSession>,
+    last_tick: Option<i64>,
 }
 
 impl Tracker {
@@ -189,12 +246,14 @@ impl Tracker {
         if !matcher.is_usable() {
             return;
         }
-        self.watches.entry(game_id).or_insert(Watch {
-            matcher,
-            launched_at: now,
-            started_at: None,
-            last_seen: now,
-        });
+        self.watches
+            .entry(game_id)
+            .or_insert(Watch::new(matcher, now, None, now));
+    }
+
+    /// Hands over the sessions that were still open when the app last ended.
+    pub fn resume(&mut self, sessions: Vec<OpenSession>) {
+        self.unfinished = sessions;
     }
 
     pub fn running(&self) -> HashSet<i64> {
@@ -254,30 +313,50 @@ impl Tracker {
             .cloned()
             .collect();
         let procs = procs.as_slice();
-        let mut events = self.detect(procs, now);
+        // The app looks every few seconds. A much longer gap means that the
+        // computer was asleep, which does not count as playing.
+        let gap = self.last_tick.map_or(0, |t| now - t);
+        self.last_tick = Some(now);
+        if gap > STANDBY_GAP {
+            for w in self.watches.values_mut() {
+                w.slept += gap;
+            }
+        }
+        let mut events = self.pick_up(procs, now);
+        events.extend(self.detect(procs, now));
         let mut done = Vec::new();
         for (&game_id, w) in self.watches.iter_mut() {
             let seen = procs.iter().any(|p| w.matcher.matches(p));
             match (w.started_at, seen) {
                 (None, true) => {
-                    w.started_at = Some(now);
-                    w.last_seen = now;
+                    *w = Watch::new(w.matcher.clone(), w.launched_at, Some(now), now);
                     events.push(TrackerEvent::Started {
                         game_id,
                         at: now,
                         detected: false,
+                        resumed: false,
+                        duration_secs: 0,
                     });
                 }
-                (None, false) if now - w.launched_at > START_TIMEOUT => {
+                (None, false) if now - w.launched_at - w.slept > START_TIMEOUT => {
                     events.push(TrackerEvent::NotDetected { game_id });
                     done.push(game_id);
                 }
-                (Some(_), true) => w.last_seen = now,
-                (Some(started), false) if now - w.last_seen >= END_GRACE => {
+                (Some(_), true) => {
+                    w.played += w.unseen_for(now).max(0);
+                    w.last_seen = now;
+                    w.slept = 0;
+                    if now - w.saved_at >= SAVE_INTERVAL {
+                        w.saved_at = now;
+                        events.push(progress(game_id, w));
+                    }
+                }
+                (Some(started), false) if w.unseen_for(now) >= END_GRACE => {
                     events.push(TrackerEvent::Ended {
                         game_id,
                         started_at: started,
                         ended_at: w.last_seen,
+                        duration_secs: w.played,
                     });
                     done.push(game_id);
                 }
@@ -286,6 +365,56 @@ impl Tracker {
         }
         for id in done {
             self.watches.remove(&id);
+        }
+        events
+    }
+
+    /// Where all running sessions stand, for saving them before the app ends.
+    pub fn progress(&self) -> Vec<TrackerEvent> {
+        self.watches
+            .iter()
+            .filter(|(_, w)| w.started_at.is_some())
+            .map(|(&id, w)| progress(id, w))
+            .collect()
+    }
+
+    /// Continues unfinished sessions whose game still runs, and ends the rest
+    /// where they were last saved.
+    fn pick_up(&mut self, procs: &[ProcInfo], now: i64) -> Vec<TrackerEvent> {
+        let mut events = Vec::new();
+        for s in std::mem::take(&mut self.unfinished) {
+            let matcher = self
+                .library
+                .iter()
+                .find(|(id, _)| *id == s.game_id)
+                .map(|(_, m)| m.clone());
+            // A process that started later belongs to a new session.
+            let runs = matcher.as_ref().is_some_and(|m| {
+                procs.iter().any(|p| {
+                    m.matches(p) && p.started.is_none_or(|at| at <= s.seen_at + RESUME_SLACK)
+                })
+            });
+            if let Some(matcher) = matcher.filter(|_| runs)
+                && !self.watches.contains_key(&s.game_id)
+            {
+                let mut w = Watch::new(matcher, s.started_at, Some(s.started_at), now);
+                w.played = s.duration_secs + (now - s.seen_at).max(0);
+                events.push(TrackerEvent::Started {
+                    game_id: s.game_id,
+                    at: s.started_at,
+                    detected: false,
+                    resumed: true,
+                    duration_secs: w.played,
+                });
+                self.watches.insert(s.game_id, w);
+            } else {
+                events.push(TrackerEvent::Ended {
+                    game_id: s.game_id,
+                    started_at: s.started_at,
+                    ended_at: s.seen_at,
+                    duration_secs: s.duration_secs,
+                });
+            }
         }
         events
     }
@@ -317,26 +446,29 @@ impl Tracker {
             let Some((_, matcher)) = self.library.iter().find(|(id, _)| *id == game_id) else {
                 continue;
             };
-            self.watches.insert(
-                game_id,
-                Watch {
-                    matcher: matcher.clone(),
-                    launched_at: at,
-                    started_at: Some(at),
-                    last_seen: now,
-                },
-            );
+            let watch = Watch::new(matcher.clone(), at, Some(at), now);
             events.push(TrackerEvent::Started {
                 game_id,
                 at,
                 detected: true,
+                resumed: false,
+                duration_secs: watch.played,
             });
+            self.watches.insert(game_id, watch);
         }
         events.sort_by_key(|e| match e {
             TrackerEvent::Started { game_id, .. } => *game_id,
             _ => 0,
         });
         events
+    }
+}
+
+fn progress(game_id: i64, w: &Watch) -> TrackerEvent {
+    TrackerEvent::Progress {
+        game_id,
+        seen_at: w.last_seen,
+        duration_secs: w.played,
     }
 }
 
@@ -422,6 +554,113 @@ mod tests {
         }));
     }
 
+    /// Ticks while the game runs, without expecting an end. Returns how often
+    /// the session was saved.
+    fn play(t: &mut Tracker, game: &ProcInfo, from: i64, to: i64) -> usize {
+        let mut saves = 0;
+        for now in (from..=to).step_by(5) {
+            for e in t.tick(std::slice::from_ref(game), now) {
+                assert!(matches!(e, TrackerEvent::Progress { .. }), "{e:?}");
+                saves += 1;
+            }
+        }
+        saves
+    }
+
+    #[test]
+    fn saves_while_playing_and_skips_standby() {
+        let game = proc(10, r"D:\SteamLibrary\steamapps\common\Valheim\valheim.exe");
+        let mut t = Tracker::new();
+        t.launched(1, matcher(), 0);
+        t.tick(std::slice::from_ref(&game), 0);
+        assert_eq!(play(&mut t, &game, 5, 1200), 4);
+        assert_eq!(
+            t.progress(),
+            [TrackerEvent::Progress {
+                game_id: 1,
+                seen_at: 1200,
+                duration_secs: 1200
+            }]
+        );
+        // Asleep for eight hours; at first the game is not listed yet.
+        let wake = 1200 + 8 * 3600;
+        assert!(t.tick(&[], wake).is_empty());
+        play(&mut t, &game, wake + 5, wake + 600);
+        t.tick(&[], wake + 610);
+        assert_eq!(
+            t.tick(&[], wake + 620),
+            [TrackerEvent::Ended {
+                game_id: 1,
+                started_at: 0,
+                ended_at: wake + 600,
+                duration_secs: 1800
+            }]
+        );
+        // Nothing to save any more.
+        assert!(t.progress().is_empty());
+        assert!(t.tick(&[], wake + 2000).is_empty());
+    }
+
+    fn open_session() -> OpenSession {
+        OpenSession {
+            game_id: 1,
+            started_at: 1000,
+            seen_at: 1900,
+            duration_secs: 800,
+        }
+    }
+
+    #[test]
+    fn resumes_a_session_after_a_restart() {
+        let mut game = proc(10, r"D:\SteamLibrary\steamapps\common\Valheim\valheim.exe");
+        game.started = Some(1000);
+        let mut t = Tracker::new();
+        t.set_library([(1, matcher())]);
+        t.resume(vec![open_session()]);
+        assert_eq!(
+            t.tick(std::slice::from_ref(&game), 2000),
+            [TrackerEvent::Started {
+                game_id: 1,
+                at: 1000,
+                detected: false,
+                resumed: true,
+                duration_secs: 900
+            }]
+        );
+        assert!(t.tick(&[game], 2005).is_empty());
+    }
+
+    #[test]
+    fn ends_a_session_whose_game_is_gone() {
+        let ended = TrackerEvent::Ended {
+            game_id: 1,
+            started_at: 1000,
+            ended_at: 1900,
+            duration_secs: 800,
+        };
+        let mut t = Tracker::new();
+        t.set_library([(1, matcher())]);
+        t.resume(vec![open_session()]);
+        assert_eq!(t.tick(&[], 5000), std::slice::from_ref(&ended));
+        assert!(t.tick(&[], 5010).is_empty());
+
+        // Runs again, but was started after the last save: a new session.
+        let mut game = proc(10, r"D:\SteamLibrary\steamapps\common\Valheim\valheim.exe");
+        game.started = Some(4000);
+        t.resume(vec![open_session()]);
+        let events = t.tick(&[game], 5020);
+        assert_eq!(events[0], ended);
+        assert!(matches!(
+            events[1],
+            TrackerEvent::Started {
+                at: 4000,
+                detected: true,
+                resumed: false,
+                ..
+            }
+        ));
+    }
+
     #[test]
     fn full_session() {
         let mut t = Tracker::new();
@@ -435,11 +674,13 @@ mod tests {
             vec![TrackerEvent::Started {
                 game_id: 1,
                 at: 30,
-                detected: false
+                detected: false,
+                resumed: false,
+                duration_secs: 0
             }]
         );
         assert_eq!(t.running(), HashSet::from([1]));
-        assert!(t.tick(std::slice::from_ref(&game), 3600).is_empty());
+        play(&mut t, &game, 30, 3600);
         // Gone briefly (restart): no end yet.
         assert!(t.tick(&[], 3605).is_empty());
         assert!(t.tick(std::slice::from_ref(&game), 3610).is_empty());
@@ -449,7 +690,8 @@ mod tests {
             vec![TrackerEvent::Ended {
                 game_id: 1,
                 started_at: 30,
-                ended_at: 3610
+                ended_at: 3610,
+                duration_secs: 3580
             }]
         );
         assert!(!t.is_watching());
@@ -459,7 +701,9 @@ mod tests {
     fn gives_up_when_nothing_starts() {
         let mut t = Tracker::new();
         t.launched(1, matcher(), 0);
-        assert!(t.tick(&[], 100).is_empty());
+        for now in (0..=START_TIMEOUT).step_by(10) {
+            assert!(t.tick(&[], now).is_empty());
+        }
         assert_eq!(
             t.tick(&[], START_TIMEOUT + 1),
             vec![TrackerEvent::NotDetected { game_id: 1 }]
@@ -499,7 +743,9 @@ mod tests {
             vec![TrackerEvent::Started {
                 game_id: 1,
                 at: 400,
-                detected: true
+                detected: true,
+                resumed: false,
+                duration_secs: 3605
             }]
         );
         assert_eq!(t.running(), HashSet::from([1]));
@@ -510,7 +756,8 @@ mod tests {
             vec![TrackerEvent::Ended {
                 game_id: 1,
                 started_at: 400,
-                ended_at: 4010
+                ended_at: 4010,
+                duration_secs: 3610
             }]
         );
         assert!(!t.is_watching());
@@ -527,7 +774,9 @@ mod tests {
             vec![TrackerEvent::Started {
                 game_id: 1,
                 at: 10,
-                detected: false
+                detected: false,
+                resumed: false,
+                duration_secs: 0
             }]
         );
     }
@@ -561,7 +810,9 @@ mod tests {
             vec![TrackerEvent::Started {
                 game_id: 2,
                 at: 100,
-                detected: true
+                detected: true,
+                resumed: false,
+                duration_secs: 0
             }]
         );
     }

@@ -7,6 +7,7 @@
   import { setSyncLaunchersOnStart, setTidyDesktopShortcuts, syncLaunchersOnStart, tidyDesktop, tidyDesktopShortcuts } from "$lib/launchers";
   import { autoUpdateArt, setAutoUpdateArt } from "$lib/artwork";
   import { boardAuraOn, setBoardAura } from "$lib/aura";
+  import { readPref, writePref } from "$lib/prefs";
   import { i18n, setLang, t } from "$lib/i18n.svelte";
   import GameFolders from "./GameFolders.svelte";
   import Backups from "./Backups.svelte";
@@ -143,6 +144,26 @@
   let autoArt = $state(autoUpdateArt());
   let aura = $state(boardAuraOn());
 
+  let closeToTray = $state(readPref("closeToTray") !== "false");
+  let autostart = $state(false);
+
+  onMount(async () => {
+    try {
+      autostart = await api.getAutostart();
+    } catch (e) {
+      app.error(e);
+    }
+  });
+
+  async function changeAutostart() {
+    try {
+      await api.setAutostart(autostart);
+    } catch (e) {
+      autostart = !autostart;
+      app.error(e);
+    }
+  }
+
   /** The settings may have changed with a restored backup. */
   function reread() {
     channel = updateChannel();
@@ -151,6 +172,7 @@
     tidy = tidyDesktopShortcuts();
     autoArt = autoUpdateArt();
     aura = boardAuraOn();
+    closeToTray = readPref("closeToTray") !== "false";
   }
   let tidying = $state(false);
 
@@ -173,6 +195,19 @@
       <button class="chip" class:active={i18n.lang === "de"} role="radio" aria-checked={i18n.lang === "de"} onclick={() => setLang("de")}>Deutsch</button>
       <button class="chip" class:active={i18n.lang === "en"} role="radio" aria-checked={i18n.lang === "en"} onclick={() => setLang("en")}>English</button>
     </div>
+  </section>
+
+  <section class="panel">
+    <h2>{t("Fenster und Start")}</h2>
+    <label class="check">
+      <input type="checkbox" bind:checked={closeToTray} onchange={() => writePref("closeToTray", String(closeToTray))} />
+      <span>{t("Beim Schließen im Tray weiterlaufen")}</span>
+    </label>
+    <p class="muted small">{t("Nur solange der Launcher läuft, zählt er deine Spielzeit. Ganz beenden kannst du ihn über das Symbol neben der Uhr.")}</p>
+    <label class="check">
+      <input type="checkbox" bind:checked={autostart} onchange={changeAutostart} />
+      <span>{t("Mit Windows starten, ohne Fenster im Tray")}</span>
+    </label>
   </section>
 
   <form class="panel" onsubmit={save}>
