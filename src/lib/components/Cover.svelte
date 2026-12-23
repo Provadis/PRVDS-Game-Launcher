@@ -3,23 +3,43 @@
   import { placeholderColors } from "$lib/format";
   import { platformLabel, type Game } from "$lib/types";
 
-  let { game, showBadge = true, radius = 14 }: { game: Game; showBadge?: boolean; radius?: number } = $props();
+  let {
+    game,
+    showBadge = true,
+    radius = 14,
+    fill = false,
+    wide = false,
+    title = true,
+  }: {
+    game: Game;
+    showBadge?: boolean;
+    radius?: number;
+    /** Takes the height of what it is in, instead of 2:3. */
+    fill?: boolean;
+    /** Uses the background picture, if there is one. */
+    wide?: boolean;
+    /** Shows the name in place of a missing picture. */
+    title?: boolean;
+  } = $props();
 
-  let failed = $state(false);
-  let src = $derived(game.coverPath && !failed ? convertFileSrc(game.coverPath) : null);
+  /** Pictures that could not be loaded. */
+  let failed = $state<string[]>([]);
+  let path = $derived([wide ? game.heroPath : null, game.coverPath].find((p) => p && !failed.includes(p)) ?? null);
+  let src = $derived(path ? convertFileSrc(path) : null);
   let colors = $derived(placeholderColors(game.name));
 
   $effect(() => {
     // Retry when the cover changes.
     void game.coverPath;
-    failed = false;
+    void game.heroPath;
+    failed = [];
   });
 </script>
 
-<div class="cover" style="border-radius: {radius}px; --a: {colors[0]}; --b: {colors[1]}">
+<div class="cover" class:fill class:wide style="border-radius: {radius}px; --a: {colors[0]}; --b: {colors[1]}">
   {#if src}
-    <img {src} alt="" loading="lazy" onerror={() => (failed = true)} />
-  {:else}
+    <img {src} alt="" loading="lazy" class:upper={path !== game.heroPath} onerror={() => path && failed.push(path)} />
+  {:else if title}
     <span class="title">{game.name}</span>
   {/if}
   {#if showBadge}
@@ -46,6 +66,14 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+  .fill {
+    height: 100%;
+    aspect-ratio: auto;
+  }
+  /* A cover cut to a banner: the upper part shows most. */
+  .wide .upper {
+    object-position: center 25%;
   }
   .title {
     padding: 8cqw;

@@ -57,6 +57,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | 🖼️ **Cover und Infos** | Offizielle Store-Bilder von Steam und Epic, dazu optional IGDB und SteamGridDB. Eigene Bilder gehen per Klick oder Drag & Drop. |
 | 📁 **Sammlungen und Ansichten** | Sammlungen per Drag & Drop, gespeicherte Ansichten mit Filter, Sortierung und Layout. |
 | 🌍 **Deutsch und Englisch** | Umschaltbar in den Einstellungen. Beim ersten Start gilt die Windows-Sprache. |
+| 🖼️ **Kachelgrößen auf Boards** | Lieblingsspiele stehen groß oder als Banner auf dem Board, mit Name und Spielzeit. |
 | 🎲 **Was spiele ich heute?** | Die Bühne auf „Alle Spiele“ schlägt jeden Tag andere Spiele vor. Wer sich nicht entscheiden kann, lässt das Los entscheiden. |
 | 💽 **Speicherplatz** | Zeigt, wie viel Platz jedes Spiel belegt und wie voll die Laufwerke sind. Große, lange nicht gespielte Spiele fallen sofort auf. |
 | ☑️ **Mehrere Spiele bearbeiten** | Mit Strg+Klick, Umschalt+Klick oder „Auswählen“ markieren und zusammen taggen, in Sammlungen legen, verstecken oder den Status setzen, mit „Rückgängig“. |

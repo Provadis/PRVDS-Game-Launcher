@@ -43,6 +43,15 @@ export function notPlayedFor(lastPlayed: number): string {
   return days < 730 ? t("seit 1 Jahr nicht gespielt") : t("seit {n} Jahren nicht gespielt", { n: Math.floor(days / 365) });
 }
 
+/** One line for a game's tile: "Gestern · 12 Std. gespielt". */
+export function playedLine(g: { lastPlayed: number | null; playtimeSecs: number }): string {
+  const time = g.playtimeSecs > 0 ? t("{time} gespielt", { time: formatPlaytime(g.playtimeSecs) }) : "";
+  if (!g.lastPlayed) return time || t("Noch nie gespielt");
+  const long = Date.now() / 1000 - g.lastPlayed > 60 * DAY ? notPlayedFor(g.lastPlayed) : "";
+  if (long) return long.charAt(0).toUpperCase() + long.slice(1);
+  return [relativeDay(g.lastPlayed), time].filter(Boolean).join(" · ");
+}
+
 /** Date and time, e.g. "23. Dez. 2026, 18:30". */
 export function formatDateTime(ts: number): string {
   return new Date(ts * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });

@@ -387,7 +387,18 @@ export interface BoardSlot {
   col: number;
   row: number;
   gameId: number;
+  /** Set for large tiles; `col` and `row` are their top left corner. */
+  size?: TileSize;
 }
+
+export type TileSize = "normal" | "big" | "banner";
+
+/** Tile sizes in slots. */
+export const TILE_SIZES: { id: TileSize; label: string; icon: string; cols: number; rows: number }[] = [
+  { id: "normal", label: "Normal", icon: "tileNormal", cols: 1, rows: 1 },
+  { id: "big", label: "Groß", icon: "tileBig", cols: 2, rows: 2 },
+  { id: "banner", label: "Banner", icon: "tileBanner", cols: 3, rows: 1 },
+];
 
 export interface BoardField {
   id: string;
