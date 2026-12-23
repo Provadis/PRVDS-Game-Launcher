@@ -1352,6 +1352,7 @@ impl Library {
                     name,
                     fields: normalize_fields(layout.fields, |g| ids.contains(&g)),
                     background: normalize_background(layout.background),
+                    follow_game: layout.follow_game,
                 })
             })
             .collect()
@@ -1376,7 +1377,7 @@ impl Library {
                 title: "Neues Feld".into(),
                 ..Default::default()
             }],
-            background: None,
+            ..Default::default()
         };
         self.conn.execute(
             "INSERT INTO boards (name, layout, position) VALUES (?1, ?2, (SELECT COALESCE(MAX(position), 0) + 1 FROM boards))",
@@ -1396,6 +1397,7 @@ impl Library {
         let layout = BoardLayout {
             fields: normalize_fields(board.fields.clone(), |g| ids.contains(&g)),
             background: normalize_background(board.background.clone()),
+            follow_game: board.follow_game,
         };
         let changed = self.conn.execute(
             "UPDATE boards SET name = ?1, layout = ?2 WHERE id = ?3",

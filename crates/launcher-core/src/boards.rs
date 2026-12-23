@@ -24,6 +24,13 @@ pub struct Board {
     pub fields: Vec<BoardField>,
     #[serde(default)]
     pub background: Option<BoardBackground>,
+    /// Whether the background shows the picture of the game under the pointer.
+    #[serde(default = "yes")]
+    pub follow_game: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Built-in backgrounds, drawn by the app itself (no image files).
@@ -193,11 +200,22 @@ impl BoardSlot {
 }
 
 /// What is stored in the database (everything but id and name).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct BoardLayout {
     pub fields: Vec<BoardField>,
     pub background: Option<BoardBackground>,
+    pub follow_game: bool,
+}
+
+impl Default for BoardLayout {
+    fn default() -> Self {
+        Self {
+            fields: Vec::new(),
+            background: None,
+            follow_game: true,
+        }
+    }
 }
 
 /// Cleans up a board coming from the UI or an older save: sizes within
@@ -435,5 +453,14 @@ mod tests {
         assert!(l.fields[0].slots.is_empty());
         let l: BoardLayout = serde_json::from_str("{}").unwrap();
         assert!(l.fields.is_empty());
+    }
+
+    #[test]
+    fn background_follows_the_game_unless_turned_off() {
+        let old: BoardLayout = serde_json::from_str(r#"{"fields":[]}"#).unwrap();
+        assert!(old.follow_game);
+        assert!(BoardLayout::default().follow_game);
+        let off: BoardLayout = serde_json::from_str(r#"{"followGame":false}"#).unwrap();
+        assert!(!off.follow_game);
     }
 }

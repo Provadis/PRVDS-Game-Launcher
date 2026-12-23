@@ -4,10 +4,15 @@
 
   // A board's background: a built-in scene drawn with CSS/SVG (free to use,
   // made for this app), or the user's own picture or video.
-  let { bg }: { bg: BoardBackground } = $props();
+  let { bg, paused = false }: { bg: BoardBackground; paused?: boolean } = $props();
 
   let src = $derived(bg.kind === "preset" ? null : convertFileSrc(bg.value));
   let pos = $derived(`${bg.align} center`);
+  function pausing(video: HTMLVideoElement) {
+    if (paused) video.pause();
+    // Fails when the video is removed right away, which is fine.
+    else video.play().catch(() => {});
+  }
   // Fixed positions for the drifting lights, so they don't jump on redraw.
   const lights = Array.from({ length: 18 }, (_, i) => ({
     x: (i * 37 + 11) % 100,
@@ -18,11 +23,11 @@
   }));
 </script>
 
-<div class="backdrop" aria-hidden="true">
+<div class="backdrop" class:paused aria-hidden="true">
   {#if bg.kind === "image" && src}
     <img {src} alt="" style="object-position: {pos}" />
   {:else if bg.kind === "video" && src}
-    <video {src} autoplay loop muted playsinline style="object-position: {pos}"></video>
+    <video {src} autoplay loop muted playsinline style="object-position: {pos}" {@attach pausing}></video>
   {:else if bg.value === "aurora"}
     <div class="scene aurora"><span class="b1"></span><span class="b2"></span><span class="b3"></span></div>
   {:else if bg.value === "nebula"}
@@ -294,6 +299,14 @@
     to {
       transform: translateX(-50%);
     }
+  }
+
+  /* Something else covers it. */
+  .paused {
+    visibility: hidden;
+  }
+  .paused .scene * {
+    animation-play-state: paused !important;
   }
 
   @media (prefers-reduced-motion: reduce) {
