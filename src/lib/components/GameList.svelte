@@ -4,6 +4,7 @@
   import { formatPlaytime, relativeDay } from "$lib/format";
   import { platformLabel, type Game } from "$lib/types";
   import Cover from "./Cover.svelte";
+  import StatusIcon from "./StatusIcon.svelte";
 
   let { games }: { games: Game[] } = $props();
 </script>
@@ -28,6 +29,7 @@
           <button class="link" onclick={(e) => { e.stopPropagation(); app.openGame(g.id); }}>
             {#if g.favorite}<span class="fav" aria-label={t("Favorit")}>★</span>{/if}{g.name}
           </button>
+          <StatusIcon status={g.status} />
           {#if !g.installed}<span class="tags">{t("Nicht installiert")}</span>{:else if g.tags.length}<span class="tags">{g.tags.join(" · ")}</span>{/if}
         </td>
         <td>{platformLabel(g.platform)}</td>

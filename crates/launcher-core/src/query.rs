@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Game, Platform};
+use crate::model::{Game, Platform, Status};
 use crate::util::normalize_name;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -42,6 +42,8 @@ pub struct GameQuery {
     pub favorites_only: bool,
     pub include_hidden: bool,
     pub played: PlayedFilter,
+    /// Empty = whatever the status.
+    pub statuses: Vec<Status>,
     /// Only games not played for at least this many days (never played counts too).
     pub not_played_for_days: Option<u32>,
     /// Only games played within the last N days.
@@ -125,6 +127,9 @@ impl GameQuery {
                 return false;
             }
         }
+        if !self.statuses.is_empty() && !self.statuses.contains(&g.status) {
+            return false;
+        }
         let played = g.last_played.is_some() || g.playtime_secs > 0;
         match self.played {
             PlayedFilter::Any => {}
@@ -153,7 +158,13 @@ impl GameQuery {
                     .is_some_and(|v| normalize_name(v).contains(&needle))
             };
             let in_tags = g.tags.iter().any(|t| normalize_name(t).contains(&needle));
-            if !(hay.contains(&needle) || in_meta(&g.genre) || in_meta(&g.developer) || in_tags) {
+            let in_notes = !g.notes.is_empty() && normalize_name(&g.notes).contains(&needle);
+            if !(hay.contains(&needle)
+                || in_meta(&g.genre)
+                || in_meta(&g.developer)
+                || in_tags
+                || in_notes)
+            {
                 return false;
             }
         }
@@ -242,6 +253,8 @@ mod tests {
             collections: vec![],
             bookmarks: Vec::new(),
             launch_with_bookmarks: false,
+            status: Default::default(),
+            notes: String::new(),
         }
     }
 
@@ -362,6 +375,33 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(names(&q.apply(&s, NOW)), ["Elden Ring"]);
+    }
+
+    #[test]
+    fn filters_by_status_and_searches_notes() {
+        let mut s = sample();
+        s[0].status = Status::Playing;
+        s[1].status = Status::Finished;
+        s[1].notes = "Stehe vor dem Schloss,\nSchlüssel fehlt".into();
+        let q = |statuses: Vec<Status>, search: &str| {
+            let q = GameQuery {
+                statuses,
+                search: search.into(),
+                ..Default::default()
+            };
+            names(&q.apply(&s, NOW)).join(", ")
+        };
+        assert_eq!(q(vec![Status::Playing], ""), "Elden Ring");
+        assert_eq!(
+            q(vec![Status::Playing, Status::None], ""),
+            "Alan Wake 2, Elden Ring"
+        );
+        assert_eq!(q(vec![], "schloss schlüssel"), "Diablo IV");
+        assert_eq!(q(vec![], "drache"), "");
+        // An older app reading a newer view must not lose it.
+        let v: ViewDefinition =
+            serde_json::from_str(r#"{"query":{"statuses":["playing","onHold"]}}"#).unwrap();
+        assert_eq!(v.query.statuses, [Status::Playing, Status::None]);
     }
 
     #[test]

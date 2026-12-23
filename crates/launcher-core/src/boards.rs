@@ -7,6 +7,8 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::model::Status;
+
 /// Largest field, in cover slots.
 /// Wider fields than the window scroll sideways.
 pub const MAX_FIELD_COLS: u32 = 60;
@@ -105,6 +107,8 @@ pub struct BoardField {
     /// Set: the field shows this collection's games by itself, in place of
     /// hand-placed slots.
     pub collection_id: Option<i64>,
+    /// Set: the field shows all games with this status by itself.
+    pub status: Option<Status>,
 }
 
 impl Default for BoardField {
@@ -118,6 +122,7 @@ impl Default for BoardField {
             rows: 1,
             slots: Vec::new(),
             collection_id: None,
+            status: None,
         }
     }
 }
@@ -163,6 +168,9 @@ pub fn normalize_fields(
                 f.id = format!("f{n}");
             }
             if f.collection_id.is_some() {
+                f.status = None;
+            }
+            if f.collection_id.is_some() || f.status.is_some() {
                 f.slots.clear();
             }
             let mut taken = HashSet::new();
@@ -184,6 +192,17 @@ mod tests {
 
     fn slot(col: u32, row: u32, game_id: i64) -> BoardSlot {
         BoardSlot { col, row, game_id }
+    }
+
+    #[test]
+    fn fields_can_follow_a_status() {
+        let json =
+            r#"[{"id":"a","slots":[{"col":0,"row":0,"gameId":1}],"status":"playing"},{"id":"b"}]"#;
+        let fields: Vec<BoardField> = serde_json::from_str(json).unwrap();
+        let fields = normalize_fields(fields, |_| true);
+        assert_eq!(fields[0].status, Some(Status::Playing));
+        assert!(fields[0].slots.is_empty());
+        assert_eq!(fields[1].status, None);
     }
 
     #[test]

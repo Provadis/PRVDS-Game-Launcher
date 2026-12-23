@@ -50,8 +50,6 @@ export const en: Record<string, string> = {
   "Name des Boards": "Board name",
   "Bearbeiten": "Edit",
   "Feld hinzufügen": "Add field",
-  "Sammlung als Feld hinzufügen": "Add collection as field",
-  "Sammlung als Feld …": "Collection as field …",
   "Abbrechen": "Cancel",
   "Speichert …": "Saving …",
   "Fertig": "Done",
@@ -68,7 +66,6 @@ export const en: Record<string, string> = {
   "Verschieben": "Move",
   "Titel": "Title",
   "Titel des Felds": "Field title",
-  "Zeigt die Spiele der Sammlung von selbst": "Shows the collection's games automatically",
   "Sammlung: {name}": "Collection: {name}",
   "Sammlung (gelöscht)": "Collection (deleted)",
   "Feld entfernen": "Remove field",
@@ -423,6 +420,27 @@ export const en: Record<string, string> = {
   "Wenn du das Fenster schließt, bleibt der Launcher neben der Uhr im Tray. So zählt er deine Spielzeit weiter. Ändern kannst du das in den Einstellungen.":
     "When you close the window, the launcher stays in the tray next to the clock, so it keeps counting your playtime. You can change this in the settings.",
   "Ganz beenden": "Quit completely",
+
+  // Status and notes
+  "Status": "Status",
+  "Status und Notizen": "Status and notes",
+  "Kein Status": "No status",
+  "Will ich spielen": "Want to play",
+  "Spiele ich gerade": "Playing now",
+  "Durchgespielt": "Finished",
+  "Abgebrochen": "Dropped",
+  "Notizen": "Notes",
+  "Notizen, zum Beispiel: Wo war ich stehen geblieben?": "Notes, for example: where did I leave off?",
+  "Status: {name}": "Status: {name}",
+  "Füllt sich von selbst": "Fills itself",
+  "Feld hinzufügen, das sich selbst füllt": "Add a field that fills itself",
+  "Automatisches Feld …": "Automatic field …",
+
+  // Log
+  "Logs öffnen": "Open logs",
+  "Ausführliches Log bis zum nächsten Start": "Detailed log until the next start",
+  "Das Log hilft bei der Fehlersuche. Es bleibt auf diesem PC, wird höchstens 3 MB groß und enthält keine Keys.":
+    "The log helps to find errors. It stays on this PC, never gets larger than 3 MB and contains no keys.",
 
   // Backups
   "Sicherungen": "Backups",

@@ -63,6 +63,42 @@ impl Platform {
     }
 }
 
+/// How far the user is with a game.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Status {
+    Planned,
+    Playing,
+    Finished,
+    Dropped,
+    /// Also what a value from a newer version becomes.
+    #[default]
+    #[serde(other)]
+    None,
+}
+
+impl Status {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::None => "none",
+            Status::Planned => "planned",
+            Status::Playing => "playing",
+            Status::Finished => "finished",
+            Status::Dropped => "dropped",
+        }
+    }
+
+    pub fn parse(s: &str) -> Status {
+        match s {
+            "planned" => Status::Planned,
+            "playing" => Status::Playing,
+            "finished" => Status::Finished,
+            "dropped" => Status::Dropped,
+            _ => Status::None,
+        }
+    }
+}
+
 /// How a game got into the library.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -138,6 +174,9 @@ pub struct Game {
     pub bookmarks: Vec<Bookmark>,
     /// Whether a normal start opens the bookmarks first.
     pub launch_with_bookmarks: bool,
+    pub status: Status,
+    /// Free text of the user.
+    pub notes: String,
 }
 
 impl Game {
@@ -186,6 +225,8 @@ pub struct GamePatch {
     pub developer: Option<Option<String>>,
     pub summary: Option<Option<String>>,
     pub launch_with_bookmarks: Option<bool>,
+    pub status: Option<Status>,
+    pub notes: Option<String>,
 }
 
 /// Where a stored cover or hero image came from. Unknown (all `None`) for
