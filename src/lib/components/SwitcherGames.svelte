@@ -37,7 +37,7 @@
       </li>
     {/each}
   </ul>
-  <p>{t("Weitere Spiele aus der Liste rechts auf den Switcher ziehen.")} {t("Für Groß und Banner braucht er freie Plätze daneben oder darunter.")}</p>
+  <p>{t("Weitere Spiele aus der Liste rechts auf den Switcher ziehen.")}</p>
   <button class="btn" onclick={onsplit}>{t("Switcher auflösen")}</button>
 </div>
 

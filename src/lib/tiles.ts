@@ -26,18 +26,84 @@ function valid(f: BoardField, slots: BoardSlot[]) {
   });
 }
 
-const same = (a: Tile, b: Tile) => a.col === b.col && a.row === b.row;
-
-/** Where a tile goes in another size without pushing other games away. It
- * grows to the right and down if it can, else to the left or up. */
-export function placeFor(f: BoardField, slot: BoardSlot, size: TileSize): { col: number; row: number } | null {
-  const others = f.slots.filter((s) => !same(s, slot));
-  const { cols, rows } = span(size);
-  for (let up = 0; up < rows; up++)
-    for (let left = 0; left < cols; left++) {
-      const to = { col: slot.col - left, row: slot.row - up };
-      if (valid(f, [{ ...slot, ...to, size }, ...others])) return to;
+/** Pushes tiles out of the way of `tile` in one direction, and what they hit
+ * in turn. Null if one would leave the field. */
+function pushAway(tile: BoardSlot, others: BoardSlot[], cols: number, rows: number, dx: number, dy: number): BoardSlot[] | null {
+  const out = others.map((s) => ({ ...s }));
+  const pushing: BoardSlot[] = [tile];
+  for (const by of pushing)
+    for (const s of out) {
+      if (s === by || !overlap(s, by)) continue;
+      const [own, its] = [span(s.size), span(by.size)];
+      if (dx) s.col = dx > 0 ? by.col + its.cols : by.col - own.cols;
+      if (dy) s.row = dy > 0 ? by.row + its.rows : by.row - own.rows;
+      if (s.col < 0 || s.row < 0 || s.col + own.cols > cols || s.row + own.rows > rows) return null;
+      pushing.push(s);
     }
+  return out;
+}
+
+/** Moves only the tiles under `tile`, each to the nearest free place. */
+function moveAside(tile: BoardSlot, others: BoardSlot[], cols: number, rows: number): BoardSlot[] | null {
+  const taken = new Set([tile, ...others.filter((s) => !overlap(s, tile))].flatMap((s) => area(s).map(String)));
+  const moved = new Map<BoardSlot, BoardSlot>();
+  // Large ones first, as they fit in fewer places.
+  for (const s of others.filter((s) => overlap(s, tile)).sort((a, b) => area(b).length - area(a).length)) {
+    const own = span(s.size);
+    let best: BoardSlot | null = null;
+    for (let row = 0; row + own.rows <= rows; row++)
+      for (let col = 0; col + own.cols <= cols; col++) {
+        const to = { ...s, col, row };
+        if ((!best || distance(s, to) < distance(s, best)) && !area(to).some((c) => taken.has(String(c)))) best = to;
+      }
+    if (!best) return null;
+    for (const c of area(best)) taken.add(String(c));
+    moved.set(s, best);
+  }
+  return others.map((s) => moved.get(s) ?? s);
+}
+
+const distance = (a: Tile, b: Tile) => Math.abs(a.col - b.col) + Math.abs(a.row - b.row);
+
+/** How many columns and rows a field may gain to make room for one tile. */
+const MAX_GROWTH = 6;
+
+/** Gives a tile another size. Tiles in its way move aside, as little as
+ * possible; without room the field grows as little as it can, to a size that
+ * `fits`. Null if there is none. */
+export function resizeIn(f: BoardField, tile: BoardSlot, size: TileSize, fits: (cols: number, rows: number) => boolean) {
+  const others = f.slots.filter((s) => s !== tile);
+  const own = span(size);
+  const steps = Array.from({ length: MAX_GROWTH + 1 }, (_, i) => i);
+  const fieldSizes = steps
+    .flatMap((c) => steps.map((r) => ({ cols: f.cols + c, rows: f.rows + r })))
+    .filter((s) => s.cols <= MAX_FIELD_COLS && s.rows <= MAX_FIELD_ROWS)
+    .sort((a, b) => a.cols * a.rows - b.cols * b.rows);
+  for (const { cols, rows } of fieldSizes) {
+    const grows = cols > f.cols || rows > f.rows;
+    if (grows && !fits(cols, rows)) continue;
+    let best: { cost: number; slots: BoardSlot[] } | null = null;
+    // It grows to the right and down if it can, else to the left or up.
+    for (let up = 0; up < own.rows; up++)
+      for (let left = 0; left < own.cols; left++) {
+        const to = { ...tile, col: tile.col - left, row: tile.row - up, size };
+        if (to.col < 0 || to.row < 0 || to.col + own.cols > cols || to.row + own.rows > rows) continue;
+        const ways = [
+          pushAway(to, others, cols, rows, 1, 0),
+          pushAway(to, others, cols, rows, 0, 1),
+          pushAway(to, others, cols, rows, -1, 0),
+          pushAway(to, others, cols, rows, 0, -1),
+          moveAside(to, others, cols, rows),
+        ];
+        for (const moved of ways) {
+          if (!moved) continue;
+          // Growing to the other side is better than moving another tile.
+          const cost = moved.reduce((n, s, i) => n + distance(s, others[i]), (left + up) / 10);
+          if (!best || cost < best.cost) best = { cost, slots: [...moved, to] };
+        }
+      }
+    if (best) return { cols, rows, slots: best.slots };
+  }
   return null;
 }
 

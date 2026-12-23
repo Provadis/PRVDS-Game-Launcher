@@ -437,6 +437,8 @@ export const en: Record<string, string> = {
   "Groß": "Large",
   "Banner": "Banner",
   "Größe von {name}": "Size of {name}",
+  "In diesem Feld ist kein Platz für diese Größe": "There is no room for this size in this field",
+  "Letzte Aktion rückgängig machen (Strg+Z)": "Undo the last action (Ctrl+Z)",
 
   // Switchers
   "Mehrere Spiele anklicken, um sie zu einem Switcher zusammenzufassen.": "Click several games to combine them into a switcher.",
@@ -451,7 +453,6 @@ export const en: Record<string, string> = {
   "{name} aus dem Switcher herausnehmen": "Take {name} out of the switcher",
   "Herausnehmen, bleibt im Feld": "Take out, stays in the field",
   "Weitere Spiele aus der Liste rechts auf den Switcher ziehen.": "Drag more games from the list on the right onto the switcher.",
-  "Für Groß und Banner braucht er freie Plätze daneben oder darunter.": "It needs free slots next to it or below for Large and Banner.",
   "In diesem Feld ist kein Platz für alle Spiele": "There is no room for all games in this field",
   "Vorheriges Spiel": "Previous game",
   "Nächstes Spiel": "Next game",
