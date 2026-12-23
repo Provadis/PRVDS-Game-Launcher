@@ -103,6 +103,11 @@ class AppState {
     else this.games.push(game);
   }
 
+  upsertAll(games: Game[]) {
+    const fresh = new Map(games.map((g) => [g.id, g]));
+    this.games = this.games.map((g) => fresh.get(g.id) ?? g);
+  }
+
   remove(id: number) {
     this.games = this.games.filter((g) => g.id !== id);
     // Boards keep a gap where the game was.

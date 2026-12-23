@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
   import { t } from "$lib/i18n.svelte";
   import { api } from "$lib/api";
   import { app } from "$lib/state.svelte";
@@ -7,6 +8,8 @@
   import GameList from "./GameList.svelte";
   import HeroBanner from "./HeroBanner.svelte";
   import Icon from "./Icon.svelte";
+  import { selection } from "$lib/selection.svelte";
+  import BulkBar from "./BulkBar.svelte";
   import Toolbar from "./Toolbar.svelte";
 
   // Most recently played game, shown on the start page.
@@ -16,6 +19,23 @@
       .filter((g) => g.lastPlayed && !g.hidden)
       .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))[0] ?? null;
   });
+
+  // Whatever changes the list, only games in it stay marked; and nothing
+  // stays marked behind another page.
+  $effect(() => {
+    void app.visibleIds;
+    untrack(() => selection.keepVisible());
+  });
+  onDestroy(() => selection.clear());
+
+  function onKey(e: KeyboardEvent) {
+    const el = e.target as HTMLElement;
+    if (el.closest?.("input, textarea, select, [role=dialog]") || app.quickOpen || saving) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      selection.all();
+    } else if (e.key === "Escape" && selection.active && !e.defaultPrevented) selection.clear();
+  }
 
   let saving = $state(false);
   let overwrite = $state(true);
@@ -55,7 +75,9 @@
   });
 </script>
 
-<main class="scroll">
+<svelte:window onkeydown={onKey} />
+
+<main class="scroll" class:selecting={selection.active}>
   {#if app.loaded && app.games.length === 0}
     <section class="welcome">
       <span class="logo"><Icon name="gamepad" size={40} /></span>
@@ -85,6 +107,8 @@
   {/if}
 </main>
 
+{#if selection.active}<BulkBar />{/if}
+
 {#if saving}
   <NameDialog
     title={t("Ansicht speichern")}
@@ -113,6 +137,10 @@
     display: flex;
     flex-direction: column;
     gap: 28px;
+  }
+  /* Room for the bar. */
+  main.selecting {
+    padding-bottom: 140px;
   }
   .overwrite {
     display: flex;

@@ -3,6 +3,7 @@
   import { homeBoardId, setHomeBoard } from "$lib/home";
   import { api } from "$lib/api";
   import { app, type Source } from "$lib/state.svelte";
+  import { GAMES_MIME, selection } from "$lib/selection.svelte";
   import Icon from "./Icon.svelte";
   import NameDialog from "./NameDialog.svelte";
 
@@ -103,16 +104,14 @@
   async function dropOnCollection(e: DragEvent, collectionId: number) {
     e.preventDefault();
     dropTarget = null;
-    const id = Number(e.dataTransfer?.getData("application/x-game-id"));
-    if (!id) return;
-    try {
-      app.upsert(await api.setInCollection(collectionId, id, true));
-      await app.reloadMeta();
-      const c = app.collections.find((x) => x.id === collectionId);
-      app.toast(t("{game} zu „{name}“ hinzugefügt", { game: app.byId.get(id)?.name ?? "", name: c?.name ?? "" }));
-    } catch (err) {
-      app.error(err);
-    }
+    const ids: number[] = JSON.parse(e.dataTransfer?.getData(GAMES_MIME) || "[]");
+    const games = ids.flatMap((id) => app.byId.get(id) ?? []);
+    const name = app.collections.find((x) => x.id === collectionId)?.name ?? "";
+    await selection.edit(games, { type: "addToCollection", collectionId }, (n) =>
+      games.length === 1
+        ? t("{game} zu „{name}“ hinzugefügt", { game: games[0].name, name })
+        : t("{n} Spiele zu „{name}“ hinzugefügt", { n, name }),
+    );
   }
 </script>
 
@@ -146,7 +145,7 @@
         class:drop={dropTarget === c.id}
         role="listitem"
         ondragover={(e) => {
-          if (e.dataTransfer?.types.includes("application/x-game-id")) {
+          if (e.dataTransfer?.types.includes(GAMES_MIME)) {
             e.preventDefault();
             dropTarget = c.id;
           }

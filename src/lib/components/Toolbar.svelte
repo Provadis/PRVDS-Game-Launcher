@@ -2,6 +2,7 @@
   import { t } from "$lib/i18n.svelte";
   import { app } from "$lib/state.svelte";
   import { PLATFORMS, SORT_FIELDS, STATUSES, type Platform, type SortField, type Status } from "$lib/types";
+  import { selection } from "$lib/selection.svelte";
   import Icon from "./Icon.svelte";
 
   let { title, count, onSaveView }: { title: string; count: number; onSaveView?: () => void } = $props();
@@ -112,6 +113,7 @@
         <input type="range" min="140" max="320" step="10" bind:value={app.layout.coverSize} />
       </label>
     {/if}
+    <button class="btn" class:on={selection.active} aria-pressed={selection.active} onclick={() => (selection.active ? selection.clear() : (selection.mode = true))}><Icon name="check" size={16} />{t("Auswählen")}</button>
     {#if onSaveView}
       <button class="btn" onclick={onSaveView}><Icon name="layers" size={16} />{t("Ansicht speichern")}</button>
     {/if}

@@ -139,6 +139,18 @@ h3 {
   color: var(--bg);
 }
 
+/* Follows the pointer while several games are dragged. */
+.drag-hint {
+  position: fixed;
+  top: -100px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  font-size: 14px;
+}
+
 .muted {
   color: var(--text-muted);
 }

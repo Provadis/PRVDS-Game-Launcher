@@ -7,6 +7,8 @@ import type {
   BackupInfo,
   Board,
   BookmarkInput,
+  BulkResult,
+  BulkStep,
   Candidate,
   Collection,
   FolderStatus,
@@ -45,6 +47,7 @@ export const api = {
   queryGames: (query: GameQuery) => invoke<number[]>("query_games", { query }),
   getGame: (id: number) => invoke<Game>("get_game", { id }),
   updateGame: (id: number, patch: GamePatch) => invoke<Game>("update_game", { id, patch }),
+  bulkEdit: (steps: BulkStep[]) => invoke<BulkResult>("bulk_edit", { steps }),
   /** Null when the user cancelled. Without `withBookmarks` the game's default applies. */
   launchGame: (id: number, withBookmarks: boolean | null = null) =>
     invoke<Game | null>("launch_game", { id, withBookmarks }),
