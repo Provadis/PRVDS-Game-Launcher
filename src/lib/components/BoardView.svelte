@@ -8,7 +8,8 @@
   import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, TILE_SIZES, statusLabel, type Board, type BoardField, type BoardSlot, type Game, type TileSize } from "$lib/types";
   import { formatPlaytime, playedLine } from "$lib/format";
   import { auraOf, boardAuraOn, fieldWash, rgba, vivid } from "$lib/aura";
-  import { area, dropSpot, gamesOf, group, placeFor, release, replaceAt, span, swapInto } from "$lib/tiles";
+  import { UndoSteps } from "$lib/undo.svelte";
+  import { area, dropSpot, gamesOf, group, release, resizeIn, replaceAt, span, swapInto } from "$lib/tiles";
   import BackgroundPicker from "./BackgroundPicker.svelte";
   import BoardBackdrop from "./BoardBackdrop.svelte";
   import GameBackdrop from "./GameBackdrop.svelte";
@@ -157,18 +158,45 @@
   );
 
   function startEdit() {
-    if (board) draft = structuredClone($state.snapshot(board));
+    if (!board) return;
+    draft = structuredClone($state.snapshot(board));
+    steps.reset($state.snapshot(draft));
+  }
+
+  const steps = new UndoSteps();
+  $effect(() => {
+    // A drag counts once it is over.
+    if (!draft || dragging) return;
+    const now = $state.snapshot(draft);
+    untrack(() => steps.record(now));
+  });
+
+  function undo() {
+    const before = dragging ? null : steps.undo();
+    if (!before) return;
+    draft = structuredClone(before);
+    if (!draft.fields.some((f) => f.id === styling)) styling = null;
+    unpick();
   }
 
   function endEdit() {
     draft = null;
     styling = null;
     pickingBg = false;
+    steps.reset(null);
     unpick();
   }
 
   function onKey(e: KeyboardEvent) {
-    if (!editing || e.key !== "Escape") return;
+    if (!editing) return;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z") {
+      // Text fields undo their own typing.
+      const el = e.target as HTMLElement;
+      if (el.matches("textarea, input:not([type=range], [type=checkbox], [type=radio], [type=color])")) return;
+      e.preventDefault();
+      undo();
+    }
+    if (e.key !== "Escape") return;
     if (picked) unpick();
     else endEdit();
   }
@@ -364,10 +392,24 @@
     take(f, tile);
   }
 
+  /** Tries sizes a field may grow to, starting with those that disturb least. */
+  function growing<T>(f: BoardField, attempt: (fits: (cols: number, rows: number) => boolean) => T | null): T | null {
+    const inWindow = (cols: number) => cols === f.cols || colsW(cols) <= maxW(f.x);
+    return (
+      attempt((cols, rows) => inWindow(cols) && !touching(f, cols, rows).length) ??
+      // Nothing free around it: other fields move down.
+      attempt((cols) => cols === f.cols) ??
+      attempt(() => true)
+    );
+  }
+
   function resizeTile(f: BoardField, at: { col: number; row: number }, size: TileSize) {
     const slot = slotAt(f, at);
-    const place = slot && placeFor(f, slot, size);
-    if (slot && place) Object.assign(slot, place, { size });
+    if (!slot || (slot.size ?? "normal") === size) return;
+    const out = growing(f, (fits) => resizeIn(f, slot, size, fits));
+    if (!out) return app.error(t("In diesem Feld ist kein Platz für diese Größe"));
+    Object.assign(f, out);
+    makeRoom(f);
     unpick();
   }
 
@@ -402,12 +444,7 @@
 
   /** Puts games of a switcher back into the field, each on its own. */
   function takeOut(f: BoardField, slot: BoardSlot, games: number[]) {
-    const inWindow = (cols: number) => cols === f.cols || colsW(cols) <= maxW(f.x);
-    const out =
-      release(f, slot, games, (cols, rows) => inWindow(cols) && !touching(f, cols, rows).length) ??
-      // Nothing free around it: other fields move down.
-      release(f, slot, games, (cols) => cols === f.cols) ??
-      release(f, slot, games, () => true);
+    const out = growing(f, (fits) => release(f, slot, games, fits));
     if (!out) return app.error(t("In diesem Feld ist kein Platz für alle Spiele"));
     Object.assign(f, out);
     makeRoom(f);
@@ -520,6 +557,7 @@
                 onclose={() => (pickingBg = false)} />
             {/if}
           </span>
+          <button class="btn" onclick={undo} disabled={!steps.any} title={t("Letzte Aktion rückgängig machen (Strg+Z)")}><Icon name="undo" size={16} />{t("Rückgängig")}</button>
           <button class="btn" onclick={endEdit}>{t("Abbrechen")}</button>
           <button class="btn primary" onclick={save} disabled={saving || !draft.name.trim()}>{saving ? t("Speichert …") : t("Fertig")}</button>
         {:else}
@@ -662,14 +700,11 @@
                             </span>
                           {/if}
                           <button class="remove" onclick={() => removeTile(f, { col, row, size, games })} aria-label={several ? t("Switcher aus dem Feld nehmen") : t("{name} aus dem Feld nehmen", { name: g.name })} title={t("Entfernen")}><Icon name="close" size={14} /></button>
-                          {@const sizes = TILE_SIZES.filter((s) => s.id === size || placeFor(f, { col, row, gameId: g.id, size }, s.id))}
-                          {#if sizes.length > 1}
-                            <span class="sizes" role="group" aria-label={t("Größe von {name}", { name: g.name })}>
-                              {#each sizes as s (s.id)}
-                                <button class:on={s.id === size} aria-pressed={s.id === size} onclick={() => resizeTile(f, { col, row }, s.id)} aria-label={t(s.label)} title={t(s.label)}><Icon name={s.icon} size={16} /></button>
-                              {/each}
-                            </span>
-                          {/if}
+                          <span class="sizes" role="group" aria-label={t("Größe von {name}", { name: g.name })}>
+                            {#each TILE_SIZES as s (s.id)}
+                              <button class:on={s.id === size} aria-pressed={s.id === size} onclick={() => resizeTile(f, { col, row }, s.id)} aria-label={t(s.label)} title={t(s.label)}><Icon name={s.icon} size={16} /></button>
+                            {/each}
+                          </span>
                         {/if}
                       {:else}
                         <Tilt degrees={large ? 3.3 : 10} zoom={large ? 1.02 : 1.07} radius={large ? 14 : 10}>
