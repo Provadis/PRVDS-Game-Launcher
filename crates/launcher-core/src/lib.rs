@@ -25,6 +25,7 @@ pub mod query;
 pub mod scanner;
 pub mod secrets;
 pub mod storage;
+pub mod suggest;
 pub mod util;
 
 pub use error::{Error, Result};

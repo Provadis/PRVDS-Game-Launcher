@@ -421,6 +421,25 @@ export const en: Record<string, string> = {
     "When you close the window, the launcher stays in the tray next to the clock, so it keeps counting your playtime. You can change this in the settings.",
   "Ganz beenden": "Quit completely",
 
+  // Suggestions
+  "Vorschläge": "Suggestions",
+  "Oben auf „Alle Spiele“ Spiele vorschlagen": "Suggest games at the top of “All games”",
+  "Ausgeschaltet steht dort nur das zuletzt gespielte Spiel.": "When off, only the game you played last is shown there.",
+  "Vorschlag": "Suggestion",
+  "Steht auf deiner Liste": "On your list",
+  "Neu in deiner Bibliothek": "New in your library",
+  "Du spielst gern {genre}": "You like playing {genre}",
+  "Vorheriger Vorschlag": "Previous suggestion",
+  "Nächster Vorschlag": "Next suggestion",
+  "Neue Vorschläge": "New suggestions",
+  "Was spiele ich heute?": "What should I play today?",
+  "Auswahl": "Choose from",
+  "Alle installierten Spiele": "All installed games",
+  "Nur ungespielte": "Only unplayed",
+  "Genres": "Genres",
+  "Noch mal": "Again",
+  "Kein installiertes Spiel passt dazu.": "No installed game fits.",
+
   // Disk space
   "Speicherplatz": "Storage",
   "Größe": "Size",

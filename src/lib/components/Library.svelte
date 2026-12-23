@@ -6,19 +6,16 @@
   import NameDialog from "./NameDialog.svelte";
   import GameGrid from "./GameGrid.svelte";
   import GameList from "./GameList.svelte";
-  import HeroBanner from "./HeroBanner.svelte";
   import Icon from "./Icon.svelte";
   import { selection } from "$lib/selection.svelte";
   import BulkBar from "./BulkBar.svelte";
+  import Stage from "./Stage.svelte";
   import Toolbar from "./Toolbar.svelte";
 
   // Most recently played game, shown on the start page.
-  let continueGame = $derived.by(() => {
-    if (app.source.kind !== "all" || app.query.search) return null;
-    return app.games
-      .filter((g) => g.lastPlayed && !g.hidden)
-      .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))[0] ?? null;
-  });
+  let continueGame = $derived(
+    app.games.filter((g) => g.lastPlayed && !g.hidden).sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))[0] ?? null,
+  );
 
   // Whatever changes the list, only games in it stay marked; and nothing
   // stays marked behind another page.
@@ -93,7 +90,7 @@
       </button>
     </section>
   {:else}
-    {#if continueGame}<HeroBanner game={continueGame} />{/if}
+    {#if app.loaded && app.source.kind === "all" && !app.query.search}<Stage {continueGame} />{/if}
     <Toolbar {title} count={app.visible.length} onSaveView={() => { overwrite = true; saving = true; }} />
     {#if app.visible.length}
       {#if app.layout.mode === "list"}

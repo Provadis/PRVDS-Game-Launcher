@@ -33,6 +33,16 @@ export function relativeDay(ts: number | null, now = Date.now() / 1000): string 
   return days < 730 ? t("vor 1 Jahr") : t("vor {n} Jahren", { n: Math.floor(days / 365) });
 }
 
+/** "seit 3 Monaten nicht gespielt"; empty for less than two weeks. */
+export function notPlayedFor(lastPlayed: number): string {
+  const days = Math.floor((Date.now() / 1000 - lastPlayed) / DAY);
+  if (days < 14) return "";
+  if (days < 31) return t("seit {n} Tagen nicht gespielt", { n: days });
+  if (days < 60) return t("seit 1 Monat nicht gespielt");
+  if (days < 365) return t("seit {n} Monaten nicht gespielt", { n: Math.floor(days / 30) });
+  return days < 730 ? t("seit 1 Jahr nicht gespielt") : t("seit {n} Jahren nicht gespielt", { n: Math.floor(days / 365) });
+}
+
 /** Date and time, e.g. "23. Dez. 2026, 18:30". */
 export function formatDateTime(ts: number): string {
   return new Date(ts * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });

@@ -22,6 +22,7 @@ use launcher_core::model::{
 use launcher_core::playtime::{Matcher, SystemProcesses};
 use launcher_core::query::{GameQuery, SavedView, ViewDefinition};
 use launcher_core::scanner::{self, Candidate};
+use launcher_core::suggest::{Suggestion, suggest};
 use launcher_core::util::now;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -555,6 +556,13 @@ pub fn update_game(state: State<AppState>, id: i64, patch: GamePatch) -> CmdResu
         .unwrap()
         .update_game(id, &patch)
         .map_err(err)
+}
+
+/// Games to play next; the same `seed` gives the same ones.
+#[tauri::command]
+pub fn suggestions(state: State<AppState>, seed: u32) -> CmdResult<Vec<Suggestion>> {
+    let games = state.lib.lock().unwrap().games().map_err(err)?;
+    Ok(suggest(&games, seed.into(), 5, now()))
 }
 
 /// Changes many games at once: all of them or, if something fails, none.
