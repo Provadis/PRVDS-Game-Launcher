@@ -77,7 +77,7 @@
     width: 110px;
     padding: 5px 12px;
     border-radius: 999px;
-    border: 1px dashed #3a3f48;
+    border: 1px dashed color-mix(in srgb, var(--text) 18%, var(--surface-2));
     background: transparent;
     font-size: 13px;
     outline: none;

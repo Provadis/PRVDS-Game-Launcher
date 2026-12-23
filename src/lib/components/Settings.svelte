@@ -8,8 +8,10 @@
   import { autoUpdateArt, setAutoUpdateArt } from "$lib/artwork";
   import { boardAuraOn, setBoardAura } from "$lib/aura";
   import { readPref, writePref } from "$lib/prefs";
+  import { appearance } from "$lib/theme.svelte";
   import { i18n, setLang, t } from "$lib/i18n.svelte";
   import GameFolders from "./GameFolders.svelte";
+  import Appearance from "./Appearance.svelte";
   import Backups from "./Backups.svelte";
   import { suggestions as daily } from "$lib/suggestions.svelte";
   import Icon from "./Icon.svelte";
@@ -179,6 +181,7 @@
     closeToTray = readPref("closeToTray") !== "false";
     suggestions = readPref("suggestions") !== "false";
     daily.forget();
+    appearance.reload();
   }
   let tidying = $state(false);
 
@@ -202,6 +205,8 @@
       <button class="chip" class:active={i18n.lang === "en"} role="radio" aria-checked={i18n.lang === "en"} onclick={() => setLang("en")}>English</button>
     </div>
   </section>
+
+  <Appearance />
 
   <section class="panel">
     <h2>{t("Fenster und Start")}</h2>

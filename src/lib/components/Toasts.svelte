@@ -49,7 +49,8 @@
     font-size: 14px;
   }
   .toast.error {
-    border-color: #6b2f2a;
+    border-color: color-mix(in srgb, var(--danger) 45%, var(--surface-2));
+    border-left: 4px solid var(--danger);
   }
   .toast span {
     flex: 1;

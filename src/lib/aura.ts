@@ -12,7 +12,7 @@ export function setBoardAura(on: boolean) {
   writePref("boardAura", String(on));
 }
 
-type Rgb = [number, number, number];
+export type Rgb = [number, number, number];
 
 const KEY = "auraCache";
 let cache: Record<string, Rgb> | null = null;
@@ -112,7 +112,7 @@ function soften([r, g, b]: Rgb): Rgb {
   return hslToRgb(h, Math.min(s, 0.6), Math.min(Math.max(l, 0.42), 0.58)).map(Math.round) as Rgb;
 }
 
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+export function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   r /= 255;
   g /= 255;
   b /= 255;
@@ -126,7 +126,7 @@ function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   return [h / 6, s, l];
 }
 
-function hslToRgb(h: number, s: number, l: number): Rgb {
+export function hslToRgb(h: number, s: number, l: number): Rgb {
   const f = (n: number) => {
     const k = (n + h * 12) % 12;
     const a = s * Math.min(l, 1 - l);

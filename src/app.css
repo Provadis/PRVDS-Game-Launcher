@@ -3,6 +3,24 @@
 @import "@fontsource/space-grotesk/600.css";
 @import "@fontsource/space-grotesk/700.css";
 
+/* Registered, so a change can fade (see `.follows-cover`). */
+@property --accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8fa8ff;
+}
+@property --accent-hover {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #a9bcff;
+}
+@property --on-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #0e0f12;
+}
+
+/* The standard theme; the others are in `theme.svelte.ts`. */
 :root {
   --bg: #0e0f12;
   --bg-raised: #121318;
@@ -24,6 +42,7 @@
   --font: "Inter Variable", system-ui, sans-serif;
   --font-display: "Space Grotesk", var(--font);
   color-scheme: dark;
+  accent-color: var(--accent);
 }
 
 * {
@@ -149,6 +168,19 @@ h3 {
   color: var(--on-accent);
   font-weight: 600;
   font-size: 14px;
+}
+
+/* An area whose accent colour follows the game it shows. */
+.follows-cover {
+  transition:
+    --accent 0.6s,
+    --accent-hover 0.6s,
+    --on-accent 0.6s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .follows-cover {
+    transition: none;
+  }
 }
 
 .muted {

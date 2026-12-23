@@ -615,12 +615,12 @@
     transition: background-color 0.45s;
   }
   .has-bg .field {
-    background-color: rgb(22 24 29 / 0.62);
+    background-color: color-mix(in srgb, var(--surface) 62%, transparent);
     backdrop-filter: blur(14px) saturate(1.2);
     border-color: rgb(255 255 255 / 0.08);
   }
   .has-bg .bar .btn:not(.primary):not(.active) {
-    background: rgb(14 15 18 / 0.6);
+    background: color-mix(in srgb, var(--bg) 60%, transparent);
   }
   main {
     flex: 1;
@@ -692,7 +692,7 @@
   }
   /* Frosted glass, also without a background behind it. */
   .field.glass {
-    background-color: rgb(26 28 36 / 0.42);
+    background-color: color-mix(in srgb, var(--surface-2) 42%, transparent);
     /* Darker behind bright pictures, so the title stays readable. */
     backdrop-filter: blur(20px) saturate(1.35) brightness(0.62);
     border-color: rgb(255 255 255 / 0.13);

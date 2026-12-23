@@ -25,6 +25,7 @@
   import { api } from "$lib/api";
   import { reloadLang, t } from "$lib/i18n.svelte";
   import { loadPrefs, writePref } from "$lib/prefs";
+  import { appearance } from "$lib/theme.svelte";
   import { openHome } from "$lib/home";
 
   /** Why the library can't be opened; the app only offers a way out then. */
@@ -39,6 +40,7 @@
     try {
       await loadPrefs();
       reloadLang();
+      appearance.reload();
       app.loadLayout();
       await app.load();
       ready = true;
