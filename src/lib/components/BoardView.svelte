@@ -539,6 +539,7 @@
                         <Tilt degrees={large ? 3.3 : 10} zoom={large ? 1.02 : 1.07} radius={large ? 14 : 10}>
                           <button class="open" onclick={() => (app.openGame(g.id))} aria-label={t("{name} öffnen", { name: g.name })}>
                             {@render art()}
+                            <span class="veil"></span>
                           </button>
                           {#snippet overlay()}
                             <button class="play" onclick={() => app.launch(g.id)} aria-label={t("{name} spielen", { name: g.name })} title={t("Spielen")}>
@@ -979,9 +980,9 @@
     position: relative;
     height: 100%;
   }
-  /* Steps back while another game has the spotlight. */
-  .game::after {
-    content: "";
+  /* Steps back while another game has the spotlight. Inside the leaning
+     cover, or its enlarged edge would stick out as a rim. */
+  .veil {
     position: absolute;
     inset: 0;
     border-radius: var(--radius);
@@ -990,8 +991,14 @@
     transition: opacity 0.45s;
     pointer-events: none;
   }
-  .game.back::after {
+  .game.back .veil {
     opacity: 1;
+  }
+  /* The game pointed at comes forward at once, not only with its background. */
+  .game:hover .veil,
+  .game:has(:focus-visible) .veil {
+    opacity: 0;
+    transition-duration: 0.2s;
   }
   .game.dim :global(.cover) {
     opacity: 0.45;
