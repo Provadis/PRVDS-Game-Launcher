@@ -15,6 +15,7 @@ use crate::folders::{Choice, GameFolder, process_exe_of};
 use crate::model::{
     ArtOrigin, ArtVersion, Collection, Game, GamePatch, GameSource, NewGame, Platform, Session,
 };
+use crate::playtime::{OpenSession, TrackerEvent};
 use crate::query::{SavedView, ViewDefinition};
 use crate::util::{now, path_starts_with};
 
@@ -145,6 +146,11 @@ CREATE TABLE settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+"#,
+    // 0.6: sessions are saved while they run; at most one per game is open.
+    r#"
+ALTER TABLE sessions ADD COLUMN open INTEGER NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX sessions_open ON sessions(game_id) WHERE open;
 "#,
 ];
 
@@ -297,6 +303,15 @@ impl Library {
         let mut stmt = self.conn.prepare("SELECT key, value FROM settings")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?)
     }
 
     /// `None` removes the setting, so its default applies again.
@@ -982,6 +997,97 @@ impl Library {
         })
     }
 
+    /// Writes down what the tracker noticed. Returns whether the game changed.
+    pub fn track(&self, event: &TrackerEvent) -> Result<bool> {
+        match *event {
+            TrackerEvent::Started {
+                game_id,
+                at,
+                detected,
+                resumed,
+                duration_secs,
+            } => {
+                if !resumed {
+                    self.conn.execute(
+                        "UPDATE sessions SET open = 0 WHERE game_id = ?1 AND open",
+                        [game_id],
+                    )?;
+                    self.conn.execute(
+                        "INSERT INTO sessions (game_id, started_at, ended_at, duration_secs, open) \
+                         VALUES (?1, ?2, ?2, 0, 1)",
+                        params![game_id, at],
+                    )?;
+                    if detected {
+                        self.record_launch(game_id, at)?;
+                    }
+                }
+                self.save_open_session(game_id, at + duration_secs, duration_secs, true)
+            }
+            TrackerEvent::Progress {
+                game_id,
+                seen_at,
+                duration_secs,
+            } => self.save_open_session(game_id, seen_at, duration_secs, true),
+            TrackerEvent::Ended {
+                game_id,
+                ended_at,
+                duration_secs,
+                ..
+            } => self.save_open_session(game_id, ended_at, duration_secs, false),
+            TrackerEvent::NotDetected { .. } => Ok(false),
+        }
+    }
+
+    /// Brings a game's open session, and with it its playtime, up to date.
+    fn save_open_session(
+        &self,
+        game_id: i64,
+        seen_at: i64,
+        duration: i64,
+        open: bool,
+    ) -> Result<bool> {
+        let tx = self.conn.unchecked_transaction()?;
+        let Some((id, before)) = tx
+            .query_row(
+                "SELECT id, duration_secs FROM sessions WHERE game_id = ?1 AND open",
+                [game_id],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .optional()?
+        else {
+            return Ok(false);
+        };
+        // Never less than what was already counted.
+        let duration = duration.max(before);
+        tx.execute(
+            "UPDATE sessions SET ended_at = MAX(ended_at, ?1), duration_secs = ?2, open = ?3 WHERE id = ?4",
+            params![seen_at, duration, open, id],
+        )?;
+        tx.execute(
+            "UPDATE games SET playtime_secs = playtime_secs + ?1, \
+             last_played = MAX(COALESCE(last_played, 0), ?2) WHERE id = ?3",
+            params![duration - before, seen_at, game_id],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Sessions that were not ended, because the app was closed or crashed.
+    pub fn open_sessions(&self) -> Result<Vec<OpenSession>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT game_id, started_at, ended_at, duration_secs FROM sessions WHERE open",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(OpenSession {
+                game_id: r.get(0)?,
+                started_at: r.get(1)?,
+                seen_at: r.get(2)?,
+                duration_secs: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn sessions(&self, game_id: i64) -> Result<Vec<Session>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, game_id, started_at, ended_at, duration_secs FROM sessions WHERE game_id = ?1 ORDER BY started_at DESC",
@@ -1417,6 +1523,67 @@ mod tests {
             .unwrap();
         assert_eq!(name, "Old");
         assert_eq!(backups.list().len(), 1);
+    }
+
+    #[test]
+    fn a_session_survives_a_restart_of_the_app() {
+        use crate::playtime::{Matcher, ProcInfo, Tracker};
+        let lib = Library::open_in_memory().unwrap();
+        let g = lib.add_game(&new_game("Valheim")).unwrap();
+        let matcher = Matcher {
+            install_dir: None,
+            exe_name: Some("valheim.exe".into()),
+        };
+        let game = [ProcInfo {
+            pid: 1,
+            exe: None,
+            name: "valheim.exe".into(),
+            started: Some(1000),
+        }];
+        let run = |t: &mut Tracker, procs: &[ProcInfo], from: i64, to: i64| {
+            t.set_library([(g.id, matcher.clone())]);
+            for now in (from..=to).step_by(5) {
+                for e in t.tick(procs, now) {
+                    lib.track(&e).unwrap();
+                }
+            }
+        };
+        let mut t = Tracker::new();
+        run(&mut t, &game, 1000, 2000);
+        // Killed without a word: at most five minutes are missing.
+        let saved = lib.game(g.id).unwrap();
+        assert!(saved.playtime_secs >= 700, "{}", saved.playtime_secs);
+        assert_eq!(saved.play_count, 1);
+
+        // Restarted during the game: the same session, no further start.
+        let mut t = Tracker::new();
+        t.resume(lib.open_sessions().unwrap());
+        run(&mut t, &game, 2100, 3000);
+        for e in t.progress() {
+            lib.track(&e).unwrap();
+        }
+        let now = lib.game(g.id).unwrap();
+        assert_eq!((now.playtime_secs, now.play_count), (2000, 1));
+
+        // Closed properly, reopened after the game ended.
+        let mut t = Tracker::new();
+        t.resume(lib.open_sessions().unwrap());
+        run(&mut t, &[], 9000, 9050);
+        assert!(lib.open_sessions().unwrap().is_empty());
+        let sessions = lib.sessions(g.id).unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert_eq!((sessions[0].started_at, sessions[0].ended_at), (1000, 3000));
+        let after = lib.game(g.id).unwrap();
+        assert_eq!((after.playtime_secs, after.play_count), (2000, 1));
+        assert_eq!(after.last_played, Some(3000));
+
+        // Deleted while it runs: nothing to write, nothing breaks.
+        let mut t = Tracker::new();
+        run(&mut t, &game, 10_000, 10_010);
+        lib.delete_game(g.id).unwrap();
+        for e in t.progress() {
+            assert!(!lib.track(&e).unwrap());
+        }
     }
 
     #[test]

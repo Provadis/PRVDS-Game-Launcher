@@ -57,6 +57,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | 🖼️ **Cover und Infos** | Offizielle Store-Bilder von Steam und Epic, dazu optional IGDB und SteamGridDB. Eigene Bilder gehen per Klick oder Drag & Drop. |
 | 📁 **Sammlungen und Ansichten** | Sammlungen per Drag & Drop, gespeicherte Ansichten mit Filter, Sortierung und Layout. |
 | 🌍 **Deutsch und Englisch** | Umschaltbar in den Einstellungen. Beim ersten Start gilt die Windows-Sprache. |
+| 📌 **Tray** | Läuft nach dem Schließen neben der Uhr weiter und zählt die Spielzeit, auf Wunsch startet er mit Windows. |
 | 💾 **Sicherungen** | Sichert die Bibliothek einmal am Tag und vor jedem Datenbank-Umbau, mit „Wiederherstellen“ in den Einstellungen. |
 | 🔄 **Updates** | Sucht auf Wunsch beim Start nach neuen Versionen, mit den Kanälen „Stabil“ und „Dev“. Alle Updates sind signiert. |
 

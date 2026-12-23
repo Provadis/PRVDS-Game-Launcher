@@ -15,6 +15,8 @@ const KEYS = [
   "autoUpdateArt",
   "updateChannel",
   "autoCheckUpdates",
+  "closeToTray",
+  "trayExplained",
 ] as const;
 
 export type PrefKey = (typeof KEYS)[number];

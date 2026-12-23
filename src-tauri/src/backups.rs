@@ -77,6 +77,7 @@ pub async fn restore_backup(app: AppHandle, name: String) -> CmdResult<ShortcutD
         }
         // Game ids may stand for other games now.
         *tracker = Tracker::new();
+        tracker.resume(lib.open_sessions().map_err(err)?);
         let without_art = lib.forget_missing_art().unwrap_or_default();
         let differences = shortcut_differences(
             &lib.games().map_err(err)?,
@@ -112,6 +113,8 @@ pub async fn reopen_library(app: AppHandle, fresh: bool) -> CmdResult<()> {
         }
         *lib = Library::open_backed_up(&path, Some(&state.backups)).map_err(err)?;
         *problem = None;
+        let open = lib.open_sessions().map_err(err)?;
+        state.tracker.lock().unwrap().resume(open);
         Ok(())
     })
     .await

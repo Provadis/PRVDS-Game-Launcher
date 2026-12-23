@@ -10,8 +10,11 @@
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
+
+use crate::state::AppState;
+use crate::tray::SHOW_AFTER_UPDATE;
 
 type CmdResult<T> = Result<T, String>;
 
@@ -108,9 +111,18 @@ pub async fn install_update(app: AppHandle, pending: State<'_, PendingUpdate>) -
         .unwrap()
         .take()
         .ok_or("Kein Update gefunden. Bitte zuerst nach Updates suchen.")?;
-    update
-        .download_and_install(|_, _| {}, || {})
+    let package = update
+        .download(|_, _| {}, || {})
         .await
         .map_err(|e| e.to_string())?;
+    // On Windows, installing ends the app at once.
+    crate::tracker::save(&app);
+    let state = app.state::<AppState>();
+    let _ = state
+        .lib
+        .lock()
+        .unwrap()
+        .set_setting(SHOW_AFTER_UPDATE, Some("true"));
+    update.install(package).map_err(|e| e.to_string())?;
     app.restart();
 }

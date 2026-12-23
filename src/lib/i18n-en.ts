@@ -412,6 +412,18 @@ export const en: Record<string, string> = {
   "Bitte ein Programm auswählen": "Please pick a program",
   "Der Link muss mit http:// oder https:// beginnen": "The link must start with http:// or https://",
 
+  // Window and tray
+  "Fenster und Start": "Window and start",
+  "Beim Schließen im Tray weiterlaufen": "Keep running in the tray when closed",
+  "Nur solange der Launcher läuft, zählt er deine Spielzeit. Ganz beenden kannst du ihn über das Symbol neben der Uhr.":
+    "The launcher only counts your playtime while it is running. To quit it, use the icon next to the clock.",
+  "Mit Windows starten, ohne Fenster im Tray": "Start with Windows, in the tray without a window",
+  "Beenden": "Quit",
+  "Der Launcher läuft weiter": "The launcher keeps running",
+  "Wenn du das Fenster schließt, bleibt der Launcher neben der Uhr im Tray. So zählt er deine Spielzeit weiter. Ändern kannst du das in den Einstellungen.":
+    "When you close the window, the launcher stays in the tray next to the clock, so it keeps counting your playtime. You can change this in the settings.",
+  "Ganz beenden": "Quit completely",
+
   // Backups
   "Sicherungen": "Backups",
   "Sichert Spiele, Boards, Sammlungen, Tags, Bookmarks, Spielzeiten und Einstellungen automatisch: einmal am Tag, wenn sich etwas geändert hat, und vor Updates, die die Datenbank umbauen. Cover und eigene Hintergründe sind nicht dabei.":

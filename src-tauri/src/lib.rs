@@ -2,6 +2,7 @@ mod backups;
 mod commands;
 mod state;
 mod tracker;
+mod tray;
 mod updates;
 
 use tauri::Manager;
@@ -9,6 +10,16 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First, so a second start ends before it touches any files.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|a| a == tray::HIDDEN_ARG) {
+                tray::show(app);
+            }
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![tray::HIDDEN_ARG]),
+        ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(updates::plugin())
         .manage(updates::PendingUpdate::default())
@@ -18,8 +29,11 @@ pub fn run() {
             app.manage(state);
             tracker::spawn(app.handle().clone());
             backups::spawn(app.handle().clone());
+            tray::create(app.handle())?;
+            tray::show_at_start(app.handle());
             Ok(())
         })
+        .on_window_event(tray::on_window_event)
         .invoke_handler(tauri::generate_handler![
             commands::scan_desktop,
             commands::import_shortcuts,
@@ -82,11 +96,21 @@ pub fn run() {
             backups::reopen_library,
             backups::get_prefs,
             backups::set_pref,
+            tray::hide_window,
+            tray::quit_app,
+            tray::set_tray_texts,
+            tray::get_autostart,
+            tray::set_autostart,
             updates::check_update,
             updates::install_update,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                tracker::save(app);
+            }
+        });
 }
 
 /// Scales down covers and heroes saved before downloads were downscaled.
