@@ -59,14 +59,37 @@ pub fn spawn(app: AppHandle) {
 fn record(app: &AppHandle, ev: TrackerEvent) {
     let state = app.state::<AppState>();
     let lib = state.lib.lock().unwrap();
-    let changed = lib.track(&ev).unwrap_or(false);
+    let changed = lib.track(&ev).unwrap_or_else(|e| {
+        log::error!("Spielzeit konnte nicht gespeichert werden: {e}");
+        false
+    });
     let game_id = match ev {
         TrackerEvent::Started { game_id, .. }
         | TrackerEvent::Progress { game_id, .. }
         | TrackerEvent::Ended { game_id, .. }
         | TrackerEvent::NotDetected { game_id } => game_id,
     };
-    if changed && let Ok(game) = lib.game(game_id) {
+    let game = lib.game(game_id);
+    let name = game.as_ref().map_or("?", |g| g.name.as_str());
+    match ev {
+        TrackerEvent::Started { resumed: true, .. } => {
+            log::info!("Sitzung wird fortgesetzt: {name}");
+        }
+        TrackerEvent::Started { detected, .. } => log::info!(
+            "Spiel läuft: {name}{}",
+            if detected {
+                " (außerhalb gestartet)"
+            } else {
+                ""
+            }
+        ),
+        TrackerEvent::Progress { .. } => {}
+        TrackerEvent::Ended { duration_secs, .. } => {
+            log::info!("Sitzung beendet: {name}, {} Min.", duration_secs / 60);
+        }
+        TrackerEvent::NotDetected { .. } => log::warn!("Kein Spielprozess gefunden: {name}"),
+    }
+    if changed && let Ok(game) = game {
         let _ = app.emit("game-updated", game);
     }
     drop(lib);

@@ -119,5 +119,10 @@ export const api = {
   setTrayTexts: (open: string, quit: string) => invoke<void>("set_tray_texts", { open, quit }),
   getAutostart: () => invoke<boolean>("get_autostart"),
   setAutostart: (on: boolean) => invoke<void>("set_autostart", { on }),
+  logUi: (level: "error" | "debug", message: string) => invoke<void>("log_ui", { level, message }),
+  isLogVerbose: () => invoke<boolean>("is_log_verbose"),
+  /** Lasts until the app is restarted. */
+  setLogVerbose: (on: boolean) => invoke<void>("set_log_verbose", { on }),
+  openLogs: () => invoke<void>("open_logs"),
   openDataFolder: () => invoke<void>("open_data_folder"),
 };

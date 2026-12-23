@@ -156,6 +156,8 @@ Bildauswahl stehen sie mit Quelle und Datum unter „Frühere Bilder“, ein Kli
   Import-Journal, Cover und eigene Hintergründe.
 - Sicherungen der Datenbank liegen im Unterordner `backups`: die letzten 7 täglichen, je 3 vor Updates und vor dem
   Wiederherstellen und 10 von Hand angelegte. Cover und eigene Hintergründe sind nicht dabei.
+- Ein Log für die Fehlersuche liegt unter `logs`. Es wird höchstens 3 MB groß, gebündelt geschrieben und nirgendwohin
+  gesendet. API-Keys und der Windows-Benutzername stehen nicht darin.
 - Die Launcher werden nur gelesen (Installationsdaten, Registry). Die App ändert dort nichts und meldet sich nirgends an.
 - API-Keys für SteamGridDB und IGDB landen in der Windows-Anmeldeinformationsverwaltung, nie in Dateien.
 - Die App ruft nur diese Dienste auf: Steam (Cover und Infos), SteamGridDB und IGDB (nur mit eigenem Key)

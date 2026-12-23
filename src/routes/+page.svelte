@@ -18,6 +18,7 @@
   import Toasts from "$lib/components/Toasts.svelte";
   import LaunchCountdown from "$lib/components/LaunchCountdown.svelte";
   import QuickLaunch from "$lib/components/QuickLaunch.svelte";
+  import { logError } from "$lib/log";
   import { watchArt } from "$lib/artwork";
   import { checkOnStart } from "$lib/updates";
   import { syncOnStart } from "$lib/launchers";
@@ -115,6 +116,8 @@
 <!-- Files dropped into the window must not open as a page. Only a game's
      detail page takes them (as cover); everywhere else the drop is refused. -->
 <svelte:window
+  onerror={(e) => logError(e instanceof ErrorEvent ? (e.error ?? e.message) : e)}
+  onunhandledrejection={(e) => logError(e.reason)}
   onkeydown={(e) => {
     // Ctrl+K (or Cmd+K) opens the quick launch search from anywhere.
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {

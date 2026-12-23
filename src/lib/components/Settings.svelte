@@ -146,10 +146,12 @@
 
   let closeToTray = $state(readPref("closeToTray") !== "false");
   let autostart = $state(false);
+  let verbose = $state(false);
 
   onMount(async () => {
     try {
       autostart = await api.getAutostart();
+      verbose = await api.isLogVerbose();
     } catch (e) {
       app.error(e);
     }
@@ -318,7 +320,13 @@
     {/if}
     <div class="row">
       <button class="btn" onclick={() => api.openDataFolder().catch((e) => app.error(e))}><Icon name="folder" size={16} />{t("Ordner öffnen")}</button>
+      <button class="btn" onclick={() => api.openLogs().catch((e) => app.error(e))}><Icon name="list" size={16} />{t("Logs öffnen")}</button>
     </div>
+    <label class="check">
+      <input type="checkbox" bind:checked={verbose} onchange={() => api.setLogVerbose(verbose).catch((e) => app.error(e))} />
+      <span>{t("Ausführliches Log bis zum nächsten Start")}</span>
+    </label>
+    <p class="muted small">{t("Das Log hilft bei der Fehlersuche. Es bleibt auf diesem PC, wird höchstens 3 MB groß und enthält keine Keys.")}</p>
   </section>
 
   <section class="panel">

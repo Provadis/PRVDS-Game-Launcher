@@ -24,7 +24,10 @@ pub fn spawn(app: AppHandle) {
             let state = app.state::<AppState>();
             if state.problem.lock().unwrap().is_none() {
                 // A failed one is tried again in an hour.
-                let _ = state.backups.daily(&state.lib.lock().unwrap(), now());
+                let made = state.backups.daily(&state.lib.lock().unwrap(), now());
+                if let Err(e) = made {
+                    log::error!("Tägliche Sicherung fehlgeschlagen: {e}");
+                }
             }
             std::thread::sleep(Duration::from_secs(3600));
         }
@@ -75,6 +78,7 @@ pub async fn restore_backup(app: AppHandle, name: String) -> CmdResult<ShortcutD
         } else {
             state.backups.restore(&mut lib, &name, now()).map_err(err)?;
         }
+        log::info!("Sicherung wiederhergestellt: {name}");
         // Game ids may stand for other games now.
         *tracker = Tracker::new();
         tracker.resume(lib.open_sessions().map_err(err)?);

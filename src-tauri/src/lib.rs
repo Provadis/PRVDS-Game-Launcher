@@ -1,5 +1,6 @@
 mod backups;
 mod commands;
+mod logs;
 mod state;
 mod storage;
 mod tracker;
@@ -25,7 +26,7 @@ pub fn run() {
         .plugin(updates::plugin())
         .manage(updates::PendingUpdate::default())
         .setup(|app| {
-            let state = state::AppState::init()?;
+            let state = state::AppState::init(&app.package_info().version.to_string())?;
             shrink_stored_art(state.covers_dir());
             app.manage(state);
             tracker::spawn(app.handle().clone());
@@ -108,6 +109,10 @@ pub fn run() {
             tray::set_tray_texts,
             tray::get_autostart,
             tray::set_autostart,
+            logs::log_ui,
+            logs::is_log_verbose,
+            logs::set_log_verbose,
+            logs::open_logs,
             updates::check_update,
             updates::install_update,
         ])
@@ -116,6 +121,7 @@ pub fn run() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 tracker::save(app);
+                logs::finish();
             }
         });
 }

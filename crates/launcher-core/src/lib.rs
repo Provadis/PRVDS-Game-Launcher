@@ -18,6 +18,7 @@ pub mod folders;
 pub mod importer;
 pub mod library;
 pub mod locate;
+pub mod logfile;
 pub mod model;
 pub mod playtime;
 pub mod query;

@@ -25,28 +25,38 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn init() -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn init(version: &str) -> Result<Self, Box<dyn std::error::Error>> {
         // %APPDATA%\PRVDS\GameLauncher on Windows.
         let data_dir = dirs::data_dir()
             .ok_or("Kein Datenordner gefunden")?
             .join("PRVDS")
             .join("GameLauncher");
         std::fs::create_dir_all(data_dir.join("covers"))?;
+        crate::logs::init(data_dir.join("logs"), version);
         let importer = Importer::new(data_dir.join("Shortcuts"), data_dir.join("journal.json"))?;
         let report = importer.recover()?;
         if !report.completed.is_empty() || !report.rolled_back.is_empty() {
-            eprintln!("Import-Journal repariert: {report:?}");
+            log::info!(
+                "Import-Journal repariert: {} abgeschlossen, {} zurückgenommen",
+                report.completed.len(),
+                report.rolled_back.len()
+            );
         }
         let backups = Backups::new(data_dir.join("backups"));
         let (lib, problem) =
             match Library::open_backed_up(&data_dir.join("library.db"), Some(&backups)) {
                 Ok(lib) => (lib, None),
-                Err(e) => (Library::open_in_memory()?, Some(e.to_string())),
+                Err(e) => {
+                    log::error!("Bibliothek lässt sich nicht öffnen: {e}");
+                    (Library::open_in_memory()?, Some(e.to_string()))
+                }
             };
         let mut tracker = Tracker::new();
         tracker.resume(lib.open_sessions()?);
         let secrets = SecretStore::new(&data_dir);
-        let art = ArtClient::new(secrets.load());
+        let keys = secrets.load();
+        crate::logs::hide_keys(&keys);
+        let art = ArtClient::new(keys);
         Ok(Self {
             lib: Mutex::new(lib),
             importer,
