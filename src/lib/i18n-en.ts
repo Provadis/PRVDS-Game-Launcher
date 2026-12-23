@@ -23,6 +23,7 @@ export const en: Record<string, string> = {
   "Hintergrundbild für {name}": "Background image for {name}",
   "Bilder und Videos": "Images and videos",
   "Hintergrund": "Background",
+  "Bild des Spiels unter der Maus zeigen": "Show the picture of the game under the pointer",
   "Keiner": "None",
   "Wird kopiert …": "Copying …",
   "Eigenes Bild oder Video …": "Own image or video …",

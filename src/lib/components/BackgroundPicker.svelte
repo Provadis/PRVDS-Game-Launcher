@@ -9,9 +9,18 @@
 
   let {
     value,
+    follow,
     onchange,
+    onfollow,
     onclose,
-  }: { value: BoardBackground | null; onchange: (bg: BoardBackground | null) => void; onclose: () => void } = $props();
+  }: {
+    value: BoardBackground | null;
+    /** Whether it shows the picture of the game under the pointer. */
+    follow: boolean;
+    onchange: (bg: BoardBackground | null) => void;
+    onfollow: (on: boolean) => void;
+    onclose: () => void;
+  } = $props();
 
   const presets: { id: BackgroundPreset; label: string }[] = [
     { id: "aurora", label: "Aurora (animiert)" },
@@ -105,6 +114,10 @@
       <span class="muted">{value.dim} %</span>
     </label>
   {/if}
+  <label class="follow">
+    <input type="checkbox" checked={follow} onchange={(e) => onfollow(e.currentTarget.checked)} />
+    <span>{t("Bild des Spiels unter der Maus zeigen")}</span>
+  </label>
   <p class="muted small">
     {t("Die eingebauten Hintergründe sind für diese App gemacht. Eigene Dateien werden in den App-Ordner kopiert; freie Wallpaper gibt es z. B. bei Unsplash oder Pexels (dort auch Videos).")}
   </p>
@@ -178,6 +191,13 @@
     align-items: center;
     gap: 10px;
     font-size: 13px;
+  }
+  .follow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    cursor: pointer;
   }
   .dim input {
     flex: 1;

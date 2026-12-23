@@ -433,6 +433,8 @@ export interface Board {
   name: string;
   fields: BoardField[];
   background?: BoardBackground | null;
+  /** Whether the background shows the picture of the game under the pointer. */
+  followGame: boolean;
 }
 
 export type BackgroundPreset = "aurora" | "nebula" | "sunset" | "drift" | "synthwave" | "peaks" | "ocean";

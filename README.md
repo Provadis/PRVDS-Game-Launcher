@@ -55,6 +55,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | 🔖 **Bookmarks** | Guides, Karten oder Programme pro Spiel hinterlegen. Auf Wunsch öffnen sie sich zuerst, 5 Sekunden später startet das Spiel. |
 | ⏱️ **Spielzeit** | Erkennt, wann ein Spiel läuft, auch wenn es über Steam, eine Verknüpfung oder schon vor der App gestartet wurde. Zeigt Sitzungen und einen 30-Tage-Verlauf. |
 | ✨ **Lebendige Cover** | Cover neigen sich zur Maus, mit Lichtreflex, Name und Spielzeit. Bei „Animationen reduzieren“ in Windows bleiben sie ruhig. |
+| 🌌 **Hintergrund folgt dem Spiel** | Auf einem Board zeigt der Hintergrund das Bild des Spiels unter der Maus. Pro Board abschaltbar im Menü „Hintergrund“. |
 | 🎨 **Stil pro Feld** | Milchglas, ohne Kasten oder mit farbigem Rand aus den Covern: Jedes Feld auf einem Board sieht aus, wie du willst. |
 | 🖼️ **Cover und Infos** | Offizielle Store-Bilder von Steam und Epic, dazu optional IGDB und SteamGridDB. Eigene Bilder gehen per Klick oder Drag & Drop. |
 | 📁 **Sammlungen und Ansichten** | Sammlungen per Drag & Drop, gespeicherte Ansichten mit Filter, Sortierung und Layout. |

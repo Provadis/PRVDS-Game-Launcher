@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n.svelte";
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
+  import { prefersReducedMotion } from "svelte/motion";
   import { api } from "$lib/api";
   import { app } from "$lib/state.svelte";
   import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, TILE_SIZES, statusLabel, type Board, type BoardField, type Game, type TileSize } from "$lib/types";
@@ -9,6 +10,7 @@
   import { area, dropSpot, placeFor, replaceAt, span, swapInto } from "$lib/tiles";
   import BackgroundPicker from "./BackgroundPicker.svelte";
   import BoardBackdrop from "./BoardBackdrop.svelte";
+  import GameBackdrop from "./GameBackdrop.svelte";
   import Cover from "./Cover.svelte";
   import FieldStylePicker from "./FieldStylePicker.svelte";
   import Tilt from "./Tilt.svelte";
@@ -339,20 +341,53 @@
     if (slot && place) Object.assign(slot, place, { size });
   }
 
+  // ---- background of the game under the pointer --------------------------------
+
+  /** Passing over a game does nothing; only staying on it does. */
+  const FOLLOW_AFTER = 250;
+  /** Long enough to cross the gaps between games. */
+  const RETURN_AFTER = 600;
+
+  type Place = { key: string; game: Game };
+  /** The game in the spotlight, and its place, as it may be shown twice. */
+  let spot = $state.raw<Place | null>(null);
+  let gameShown = $state(false);
+  let gameCovers = $state(false);
+  let spotTimer: ReturnType<typeof setTimeout> | undefined;
+  let follows = $derived(!!shown?.followGame && !editing && !prefersReducedMotion.current);
+
+  function aim(next: Place | null) {
+    clearTimeout(spotTimer);
+    if (next && !follows) return;
+    spotTimer = setTimeout(() => (spot = next), next ? FOLLOW_AFTER : RETURN_AFTER);
+  }
+  function dropSpotlight() {
+    clearTimeout(spotTimer);
+    spot = null;
+  }
+  $effect(() => {
+    if (!follows) dropSpotlight();
+  });
+  onDestroy(() => clearTimeout(spotTimer));
+
   // Leave edit mode when switching to another board.
   $effect(() => {
     void id;
-    untrack(() => (draft = null));
+    untrack(() => {
+      draft = null;
+      dropSpotlight();
+    });
   });
 </script>
 
 <svelte:window onkeydown={(e) => editing && e.key === "Escape" && cancel()} />
 
 {#if shown}
-  <div class="board-screen" class:has-bg={!!shown.background}>
+  <div class="board-screen" class:has-bg={!!shown.background || gameShown}>
     {#if shown.background}
-      <BoardBackdrop bg={shown.background} />
+      <BoardBackdrop bg={shown.background} paused={gameCovers} />
     {/if}
+    <GameBackdrop game={spot?.game ?? null} bind:shown={gameShown} bind:covered={gameCovers} />
     <main class="scroll" bind:clientWidth={mainW}>
       <div class="bar">
         {#if draft}
@@ -385,7 +420,12 @@
           <span class="bg-wrap">
             <button class="btn" class:active={pickingBg} onclick={() => (pickingBg = !pickingBg)}><Icon name="image" size={16} />{t("Hintergrund")}</button>
             {#if pickingBg}
-              <BackgroundPicker value={draft.background ?? null} onchange={(bg) => draft && (draft.background = bg)} onclose={() => (pickingBg = false)} />
+              <BackgroundPicker
+                value={draft.background ?? null}
+                follow={draft.followGame}
+                onchange={(bg) => draft && (draft.background = bg)}
+                onfollow={(on) => draft && (draft.followGame = on)}
+                onclose={() => (pickingBg = false)} />
             {/if}
           </span>
           <button class="btn" onclick={cancel}>{t("Abbrechen")}</button>
@@ -461,13 +501,27 @@
                   {#if g}
                     {@const aura = auraFor(g)}
                     {@const large = size !== "normal"}
+                    {@const key = `${f.id}:${col}:${row}`}
                     {#snippet art()}
                       <Cover game={g} showBadge={false} radius={large ? 14 : 10} fill={large} wide={size === "banner"} title={!large} />
                       {#if large || !editing}
                         <span class="caption {size}"><span class="cname">{g.name}</span><span class="cline">{!g.installed ? t("Nicht installiert") : large ? playedLine(g) : playtimeOf(g)}</span></span>
                       {/if}
                     {/snippet}
-                    <div class="game" class:dim={!g.installed} class:glow={!!aura} style={aura ? `--aura: ${rgba(aura, 1)}` : undefined} draggable={editing && !auto(f)} ondragstart={(e) => dragGame(e, g.id, { field: f.id, col, row, size })} ondragend={dragEnd} role="presentation">
+                    <div
+                      class="game"
+                      class:dim={!g.installed}
+                      class:glow={!!aura}
+                      class:back={gameShown && spot && spot.key !== key}
+                      style="--radius: {large ? 14 : 10}px{aura ? `; --aura: ${rgba(aura, 1)}` : ''}"
+                      draggable={editing && !auto(f)}
+                      ondragstart={(e) => dragGame(e, g.id, { field: f.id, col, row, size })}
+                      ondragend={dragEnd}
+                      onpointerenter={() => aim({ key, game: g })}
+                      onpointerleave={() => aim(null)}
+                      onfocusin={(e) => (e.target as Element).matches(":focus-visible") && aim({ key, game: g })}
+                      onfocusout={() => aim(null)}
+                      role="presentation">
                       {#if editing}
                         {@render art()}
                         {#if !auto(f)}
@@ -557,6 +611,9 @@
     position: relative;
   }
   /* Over a background, fields turn to frosted glass. */
+  .field {
+    transition: background-color 0.45s;
+  }
   .has-bg .field {
     background-color: rgb(22 24 29 / 0.62);
     backdrop-filter: blur(14px) saturate(1.2);
@@ -921,6 +978,20 @@
   .game {
     position: relative;
     height: 100%;
+  }
+  /* Steps back while another game has the spotlight. */
+  .game::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius);
+    background: rgb(6 7 10 / 0.34);
+    opacity: 0;
+    transition: opacity 0.45s;
+    pointer-events: none;
+  }
+  .game.back::after {
+    opacity: 1;
   }
   .game.dim :global(.cover) {
     opacity: 0.45;
