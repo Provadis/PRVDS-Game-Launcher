@@ -414,7 +414,19 @@ export interface BoardField {
   collectionId?: number | null;
   /** Set: the field shows all games with this status by itself. */
   status?: Status | null;
+  style?: FieldStyle;
+  /** "#rrggbb" for the style "border"; null takes it from the covers. */
+  borderColor?: string | null;
 }
+
+export type FieldStyle = "standard" | "glass" | "bare" | "border";
+
+export const FIELD_STYLES: { id: FieldStyle; label: string }[] = [
+  { id: "standard", label: "Standard" },
+  { id: "glass", label: "Milchglas" },
+  { id: "bare", label: "Ohne Kasten" },
+  { id: "border", label: "Farbiger Rand" },
+];
 
 export interface Board {
   id: number;

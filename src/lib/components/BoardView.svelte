@@ -5,11 +5,12 @@
   import { app } from "$lib/state.svelte";
   import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, TILE_SIZES, statusLabel, type Board, type BoardField, type Game, type TileSize } from "$lib/types";
   import { playedLine } from "$lib/format";
-  import { auraOf, boardAuraOn, fieldWash, rgba } from "$lib/aura";
+  import { auraOf, boardAuraOn, fieldWash, rgba, vivid } from "$lib/aura";
   import { area, dropSpot, placeFor, replaceAt, span, swapInto } from "$lib/tiles";
   import BackgroundPicker from "./BackgroundPicker.svelte";
   import BoardBackdrop from "./BoardBackdrop.svelte";
   import Cover from "./Cover.svelte";
+  import FieldStylePicker from "./FieldStylePicker.svelte";
   import Icon from "./Icon.svelte";
 
   let { id }: { id: number } = $props();
@@ -94,32 +95,41 @@
   let saving = $state(false);
   let search = $state("");
   let pickingBg = $state(false);
+  /** The field whose style is being picked. */
+  let styling = $state<string | null>(null);
 
   // Cover colours that tint the fields ("aura"), keyed by game and cover.
   const auraOn = boardAuraOn();
   let auras = $state<Record<string, [number, number, number]>>({});
   const auraKey = (g: Game) => `${g.id}:${g.coverPath ?? ""}`;
   $effect(() => {
-    if (!auraOn || !shown) return;
-    for (const f of shown.fields)
+    if (!shown) return;
+    for (const f of shown.fields) {
+      if (!auraOn && f.style !== "border") continue;
       for (const { game: g } of placed(f)) {
         const k = auraKey(g);
         if (untrack(() => auras[k])) continue;
         auraOf(g).then((rgb) => (auras[k] = rgb));
       }
+    }
   });
   function auraFor(g: Game) {
     return auraOn ? auras[auraKey(g)] : undefined;
   }
-  function washOf(f: BoardField) {
-    if (!auraOn) return null;
+  /** The colours of the covers in view, by column. */
+  function coloursOf(f: BoardField) {
     // Only what is in view at first counts, so a long collection does not
     // turn into a grey average.
-    const colours = placed(f).flatMap(({ col, size, game }) => {
-      const rgb = col < f.cols ? auraFor(game) : undefined;
+    return placed(f).flatMap(({ col, size, game }) => {
+      const rgb = col < f.cols ? auras[auraKey(game)] : undefined;
       return rgb ? [{ col: col + (span(size).cols - 1) / 2, rgb }] : [];
     });
-    return fieldWash(f.cols, colours);
+  }
+  const washOf = (f: BoardField) => (auraOn && f.style !== "bare" ? fieldWash(f.cols, coloursOf(f)) : null);
+  function borderOf(f: BoardField) {
+    if (f.style !== "border") return null;
+    if (f.borderColor) return `linear-gradient(${f.borderColor}, ${f.borderColor})`;
+    return fieldWash(f.cols, coloursOf(f).map((c) => ({ ...c, rgb: vivid(c.rgb) })), 1);
   }
   /** The field being moved or resized, and whether it sits on another one. */
   let dragging = $state<{ id: string; blocked: boolean } | null>(null);
@@ -143,6 +153,7 @@
 
   function cancel() {
     draft = null;
+    styling = null;
     pickingBg = false;
   }
 
@@ -153,6 +164,7 @@
       const saved = await api.saveBoard($state.snapshot(draft));
       app.boards = app.boards.map((b) => (b.id === saved.id ? saved : b));
       draft = null;
+      styling = null;
       pickingBg = false;
     } catch (e) {
       app.error(e);
@@ -396,10 +408,11 @@
       <div class="canvas" class:editing style="width: {canvasW}px; height: {canvasH}px; --cw: {CW}px; --ch: {CH}px; --gap: {GAP}px; --pad: {PAD}px; --head: {HEAD}px; --step: {STEP}px">
         {#each shown.fields as f (f.id)}
           <section
-            class="field"
+            class="field {f.style ?? "standard"}"
+            class:styling={styling === f.id}
             class:dragging={dragging?.id === f.id}
             class:blocked={dragging?.id === f.id && dragging.blocked}
-            style="left: {f.x * STEP}px; top: {f.y * STEP}px; width: {fieldW(f)}px; height: {fieldH(f)}px{washOf(f) ? `; background-image: ${washOf(f)}` : ''}" aria-label={f.title || t("Feld")}>
+            style="left: {f.x * STEP}px; top: {f.y * STEP}px; width: {fieldW(f)}px; height: {fieldH(f)}px{washOf(f) ? `; background-image: ${washOf(f)}` : ''}{borderOf(f) ? `; --edge: ${borderOf(f)}` : ''}" aria-label={f.title || t("Feld")}>
             <header>
               {#if editing}
                 <button class="handle" onpointerdown={(e) => startDrag(e, f, "move")} aria-label={t("Feld verschieben")} title={t("Verschieben")}>
@@ -408,6 +421,7 @@
                 <input class="title-input" bind:value={f.title} placeholder={t("Titel")} aria-label={t("Titel des Felds")} />
                 {#if auto(f)}<span class="badge small" title={t("Füllt sich von selbst")}>{autoLabel(f)}</span>{/if}
                 <span class="muted size">{f.cols} × {f.rows}</span>
+                <button class="icon-btn" class:on={styling === f.id} aria-expanded={styling === f.id} onclick={() => (styling = styling === f.id ? null : f.id)} aria-label={t("Stil des Felds")} title={t("Stil des Felds")}><Icon name="palette" size={16} /></button>
                 <button class="icon-btn" onclick={() => removeField(f)} aria-label={t("Feld entfernen")} title={t("Feld entfernen")}><Icon name="trash" size={15} /></button>
               {:else}
                 <h2>{f.title}</h2>
@@ -415,6 +429,14 @@
                 <span class="muted">{n === 1 ? t("1 Spiel") : t("{n} Spiele", { n })}</span>
               {/if}
             </header>
+            {#if editing && styling === f.id}
+              <FieldStylePicker
+                field={f}
+                onall={() => {
+                  for (const o of draft?.fields ?? []) Object.assign(o, { style: f.style, borderColor: f.borderColor });
+                }}
+                onclose={() => (styling = null)} />
+            {/if}
             <div class="slots" class:scrolls={scrolls(f)} use:sideScroll style="grid-template-columns: repeat({gridCols(f)}, var(--cw)); grid-template-rows: repeat({f.rows}, var(--ch))">
               {#each cells(f) as { col, row, size, game: g } (`${col}:${row}`)}
                 {@const sp = span(size)}
@@ -532,6 +554,9 @@
     backdrop-filter: blur(14px) saturate(1.2);
     border-color: rgb(255 255 255 / 0.08);
   }
+  .has-bg .bar .btn:not(.primary):not(.active) {
+    background: rgb(14 15 18 / 0.6);
+  }
   main {
     flex: 1;
     min-width: 0;
@@ -600,8 +625,63 @@
     background: var(--surface);
     border: 1px solid var(--border);
   }
+  /* Frosted glass, also without a background behind it. */
+  .field.glass {
+    background-color: rgb(26 28 36 / 0.42);
+    /* Darker behind bright pictures, so the title stays readable. */
+    backdrop-filter: blur(20px) saturate(1.35) brightness(0.62);
+    border-color: rgb(255 255 255 / 0.13);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  }
+  /* Only title and covers. */
+  .field.bare {
+    background: none;
+    backdrop-filter: none;
+    border-color: transparent;
+  }
+  .field.glass header > .muted {
+    color: var(--text-2);
+  }
+  .field.bare h2 {
+    /* Room for the shadow, which would be cut off. */
+    margin: -24px;
+    padding: 24px;
+  }
+  .field.bare header > .muted {
+    /* Above the title's shadow. */
+    position: relative;
+  }
+  .field.bare h2,
+  .field.bare header > .muted,
+  .has-bg .bar h1,
+  .has-bg .bar > .muted {
+    color: #fff;
+    text-shadow:
+      0 1px 2px rgb(0 0 0 / 0.95),
+      0 0 10px rgb(0 0 0 / 0.85),
+      0 0 24px rgb(0 0 0 / 0.75);
+  }
+  /* A ring that lies over the normal border. */
+  .field.border::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    padding: 2px;
+    border-radius: 18px;
+    background: var(--edge, var(--accent));
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    pointer-events: none;
+  }
   .editing .field {
     border: 2px dashed var(--border-strong);
+  }
+  .has-bg .editing .field {
+    border-color: rgb(255 255 255 / 0.35);
+  }
+  .field.styling {
+    z-index: 4;
   }
   .field {
     display: flex;
@@ -690,6 +770,7 @@
     display: grid;
     place-items: center;
   }
+  .icon-btn.on,
   .icon-btn:hover {
     color: var(--text);
     background: var(--surface-3);

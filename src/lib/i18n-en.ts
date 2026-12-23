@@ -421,6 +421,16 @@ export const en: Record<string, string> = {
     "When you close the window, the launcher stays in the tray next to the clock, so it keeps counting your playtime. You can change this in the settings.",
   "Ganz beenden": "Quit completely",
 
+  // Field styles
+  "Stil des Felds": "Style of the field",
+  "Standard": "Standard",
+  "Milchglas": "Frosted glass",
+  "Ohne Kasten": "No box",
+  "Farbiger Rand": "Coloured border",
+  "Farbe aus den Covern": "Colour from the covers",
+  "Eigene Farbe": "Your own colour",
+  "Für alle Felder übernehmen": "Use for all fields",
+
   // Tile sizes
   "Normal": "Normal",
   "Groß": "Large",
