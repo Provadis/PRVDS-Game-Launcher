@@ -10,6 +10,7 @@ import type {
   BulkResult,
   BulkStep,
   StorageReport,
+  Suggestion,
   Candidate,
   Collection,
   FolderStatus,
@@ -49,6 +50,8 @@ export const api = {
   getGame: (id: number) => invoke<Game>("get_game", { id }),
   updateGame: (id: number, patch: GamePatch) => invoke<Game>("update_game", { id, patch }),
   bulkEdit: (steps: BulkStep[]) => invoke<BulkResult>("bulk_edit", { steps }),
+  /** The same seed gives the same games. */
+  suggestions: (seed: number) => invoke<Suggestion[]>("suggestions", { seed }),
   storageReport: () => invoke<StorageReport>("storage_report"),
   /** Determines all sizes again; how many games are left. */
   recheckSizes: () => invoke<number>("recheck_sizes"),

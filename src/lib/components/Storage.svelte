@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { api } from "$lib/api";
-  import { formatBytes } from "$lib/format";
+  import { formatBytes, notPlayedFor } from "$lib/format";
   import { t } from "$lib/i18n.svelte";
   import { app } from "$lib/state.svelte";
   import { platformLabel, type Drive, type Game } from "$lib/types";
@@ -57,12 +57,7 @@
 
   function unplayed(g: Game): string {
     if (!g.lastPlayed) return g.playtimeSecs > 0 ? "" : t("noch nie gespielt");
-    const days = Math.floor((Date.now() / 1000 - g.lastPlayed) / DAY);
-    if (days < 14) return "";
-    if (days < 31) return t("seit {n} Tagen nicht gespielt", { n: days });
-    if (days < 60) return t("seit 1 Monat nicht gespielt");
-    if (days < 365) return t("seit {n} Monaten nicht gespielt", { n: Math.floor(days / 30) });
-    return days < 730 ? t("seit 1 Jahr nicht gespielt") : t("seit {n} Jahren nicht gespielt", { n: Math.floor(days / 365) });
+    return notPlayedFor(g.lastPlayed);
   }
 
   const old = (g: Game) => !g.lastPlayed || Date.now() / 1000 - g.lastPlayed > 90 * DAY;

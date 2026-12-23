@@ -110,6 +110,13 @@ export type GamePatch = Partial<{
   notes: string;
 }>;
 
+export type SuggestionReason = { type: "planned" | "neverPlayed" | "longAgo" | "new" } | { type: "genre"; genre: string };
+
+export interface Suggestion {
+  gameId: number;
+  reason: SuggestionReason;
+}
+
 export interface Drive {
   /** Where it is mounted, e.g. "C:\\". */
   name: string;

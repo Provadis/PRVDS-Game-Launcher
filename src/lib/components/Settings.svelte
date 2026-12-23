@@ -11,6 +11,7 @@
   import { i18n, setLang, t } from "$lib/i18n.svelte";
   import GameFolders from "./GameFolders.svelte";
   import Backups from "./Backups.svelte";
+  import { suggestions as daily } from "$lib/suggestions.svelte";
   import Icon from "./Icon.svelte";
 
   let settings = $state<Settings | null>(null);
@@ -145,6 +146,7 @@
   let aura = $state(boardAuraOn());
 
   let closeToTray = $state(readPref("closeToTray") !== "false");
+  let suggestions = $state(readPref("suggestions") !== "false");
   let autostart = $state(false);
   let verbose = $state(false);
 
@@ -175,6 +177,8 @@
     autoArt = autoUpdateArt();
     aura = boardAuraOn();
     closeToTray = readPref("closeToTray") !== "false";
+    suggestions = readPref("suggestions") !== "false";
+    daily.forget();
   }
   let tidying = $state(false);
 
@@ -271,6 +275,15 @@
     {:else if check?.update?.notes}
       <p class="notes">{check.update.notes}</p>
     {/if}
+  </section>
+
+  <section class="panel">
+    <h2>{t("Vorschläge")}</h2>
+    <label class="check">
+      <input type="checkbox" bind:checked={suggestions} onchange={() => writePref("suggestions", suggestions ? null : "false")} />
+      <span>{t("Oben auf „Alle Spiele“ Spiele vorschlagen")}</span>
+    </label>
+    <p class="muted small">{t("Ausgeschaltet steht dort nur das zuletzt gespielte Spiel.")}</p>
   </section>
 
   <section class="panel">
