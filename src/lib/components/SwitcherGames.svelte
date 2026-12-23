@@ -1,11 +1,29 @@
 <script lang="ts">
   // The games of a switcher on a board, to take single ones out.
   import { t } from "$lib/i18n.svelte";
-  import { FLOWS, type Flow, type Game } from "$lib/types";
+  import { FLOWS, sizesFor, type Flow, type Game, type TileSize } from "$lib/types";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
 
-  let { games, flow, onflow, ontake, onsplit, onclose }: { games: Game[]; flow: Flow; onflow: (flow: Flow) => void; ontake: (game: Game) => void; onsplit: () => void; onclose: () => void } = $props();
+  let {
+    games,
+    flow,
+    size,
+    onflow,
+    onsize,
+    ontake,
+    onsplit,
+    onclose,
+  }: {
+    games: Game[];
+    flow: Flow;
+    size: TileSize;
+    onflow: (flow: Flow) => void;
+    onsize: (size: TileSize) => void;
+    ontake: (game: Game) => void;
+    onsplit: () => void;
+    onclose: () => void;
+  } = $props();
 
   let popup: HTMLElement;
 
@@ -33,6 +51,15 @@
       <button role="radio" aria-checked={flow === f.id} class:on={flow === f.id} onclick={() => onflow(f.id)}><Icon name={f.icon} size={20} />{t(f.label)}</button>
     {/each}
   </div>
+  <h3>{t("Größe")}</h3>
+  <div class="flows" role="radiogroup" aria-label={t("Größe")}>
+    {#each sizesFor(flow) as s (s.id)}
+      <button role="radio" aria-checked={size === s.id} class:on={size === s.id} onclick={() => onsize(s.id)}><Icon name={s.icon} size={20} />{t(s.label)}</button>
+    {/each}
+  </div>
+  {#if flow !== "single"}
+    <p>{t("Oder das Band an seiner Ecke auf jede Länge ziehen.")}</p>
+  {/if}
   <h3>{t("Spiele im Switcher")}</h3>
   <ul class="scroll">
     {#each games as g (g.id)}
@@ -94,7 +121,7 @@
     list-style: none;
     margin: 0;
     padding: 0;
-    max-height: 260px;
+    max-height: 200px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;

@@ -21,7 +21,7 @@
   }: {
     games: Game[];
     vertical?: boolean;
-    /** The second one runs the other way. */
+    /** Every second one runs the other way. */
     lanes?: number;
     /** Covers in view at a time, and the gap between them in px. */
     shown: number;
@@ -58,7 +58,7 @@
         direction: lane % 2 ? "reverse" : "normal",
       });
       // So the same game is not above itself.
-      if (lane % 2) run.currentTime = (length / SPEED) * 500;
+      if (lane) run.currentTime = ((length / SPEED) * 1000 * lane) / lanes;
       run.pause();
       return run;
     });

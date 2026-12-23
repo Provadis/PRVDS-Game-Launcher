@@ -5,11 +5,11 @@
   import { fade } from "svelte/transition";
   import { api } from "$lib/api";
   import { app } from "$lib/state.svelte";
-  import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, sizesFor, statusLabel, type Board, type BoardField, type BoardSlot, type Flow, type Game, type TileSize } from "$lib/types";
+  import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, bandFormat, sizesFor, statusLabel, type Board, type BoardField, type BoardSlot, type Flow, type Format, type Game, type TileSize } from "$lib/types";
   import { formatPlaytime, playedLine } from "$lib/format";
   import { auraOf, boardAuraOn, fieldWash, rgba, vivid } from "$lib/aura";
   import { UndoSteps } from "$lib/undo.svelte";
-  import { area, dropSpot, gamesOf, group, release, resizeIn, replaceAt, span, swapInto } from "$lib/tiles";
+  import { area, dropSpot, gamesOf, group, release, resizeIn, replaceAt, span, swapInto, type Spot } from "$lib/tiles";
   import { ARRANGE, arrange, guides, snapMove, type Arrange, type Line } from "$lib/align";
   import Band from "./Band.svelte";
   import BackgroundPicker from "./BackgroundPicker.svelte";
@@ -88,7 +88,7 @@
     return Math.max(f.cols, Math.ceil(autoGames(f).length / f.rows));
   }
   /** With more than one game it is a switcher. */
-  type Tile = { col: number; row: number; size: TileSize; games: Game[]; flow?: Flow };
+  type Tile = { col: number; row: number; size: TileSize; cols?: number; rows?: number; games: Game[]; flow?: Flow };
   /** Every tile in a field with its place. */
   function placed(f: BoardField): Tile[] {
     if (auto(f)) {
@@ -97,7 +97,7 @@
     }
     return f.slots.flatMap((s) => {
       const games = gamesOf(s).flatMap((id) => app.byId.get(id) ?? []);
-      return games.length ? [{ col: s.col, row: s.row, size: s.size ?? "normal", games, flow: s.flow }] : [];
+      return games.length ? [{ col: s.col, row: s.row, size: s.size ?? "normal", cols: s.cols, rows: s.rows, games, flow: s.flow }] : [];
     });
   }
   const gameCount = (f: BoardField) => placed(f).reduce((n, p) => n + p.games.length, 0);
@@ -149,10 +149,10 @@
   function coloursOf(f: BoardField) {
     // Only what is in view at first counts, so a long collection does not
     // turn into a grey average.
-    return placed(f).flatMap(({ col, size, games }) => {
+    return placed(f).flatMap(({ games, ...at }) => {
       // A switcher counts with its first game, so the field keeps its colours.
-      const rgb = col < f.cols ? auras[auraKey(games[0])] : undefined;
-      return rgb ? [{ col: col + (span(size).cols - 1) / 2, rgb }] : [];
+      const rgb = at.col < f.cols ? auras[auraKey(games[0])] : undefined;
+      return rgb ? [{ col: at.col + (span(at).cols - 1) / 2, rgb }] : [];
     });
   }
   const washOf = (f: BoardField) => (auraOn && f.style !== "bare" ? fieldWash(f.cols, coloursOf(f)) : null);
@@ -162,11 +162,11 @@
     return fieldWash(f.cols, coloursOf(f).map((c) => ({ ...c, rgb: vivid(c.rgb) })), 1);
   }
   /** The field being moved or resized, and whether it sits on another one. */
-  let dragging = $state<{ id: string; mode: "move" | "resize"; blocked: boolean } | null>(null);
+  let dragging = $state<{ id: string; mode: "move" | "resize" | "band"; blocked: boolean } | null>(null);
   /** What the dragged field is level with. */
   let lines = $derived.by((): Line[] => {
     const f = draft?.fields.find((f) => f.id === dragging?.id);
-    if (!draft || !f || !dragging || dragging.blocked) return [];
+    if (!draft || !f || !dragging || dragging.blocked || dragging.mode === "band") return [];
     if (dragging.mode === "move") return guides(rect(f), draft.fields.filter((o) => o !== f).map((o) => rect(o)));
     const row = draft.fields.filter((o) => bottom(o) === bottom(f)).map((o) => rect(o));
     if (row.length < 2 || !stretched(f)) return [];
@@ -376,8 +376,8 @@
     el.setPointerCapture(e.pointerId);
     const start = { px: e.clientX, py: e.clientY, at: rect(f), cols: f.cols, rows: f.rows, height: f.height ?? null };
     // Shrinking never cuts off a placed game.
-    const minCols = Math.max(1, ...f.slots.map((s) => s.col + span(s.size).cols));
-    const minRows = Math.max(1, ...f.slots.map((s) => s.row + span(s.size).rows));
+    const minCols = Math.max(1, ...f.slots.map((s) => s.col + span(s).cols));
+    const minRows = Math.max(1, ...f.slots.map((s) => s.row + span(s).rows));
     wasDrag = false;
     dragging = { id: f.id, mode, blocked: false };
     const move = (ev: PointerEvent) => {
@@ -422,7 +422,7 @@
   /** The game being dragged; its data can't be read before the drop. */
   let dragged: { gameId: number; from: { field: string; col: number; row: number } | null } | null = null;
   /** Where it would land. */
-  let landing = $state<{ field: string; col: number; row: number; size: TileSize } | null>(null);
+  let landing = $state<({ field: string } & Spot) | null>(null);
 
   function dragGame(e: DragEvent, gameId: number, from: typeof landing = null) {
     dragged = { gameId, from: from && { field: from.field, col: from.col, row: from.row } };
@@ -445,7 +445,7 @@
     const { gameId, from } = dragged;
     const srcField = from && draft.fields.find((x) => x.id === from.field);
     const src = from && srcField ? slotAt(srcField, from) : undefined;
-    const spot = dropSpot(f, col, row, src?.size ?? "normal", src);
+    const spot = dropSpot(f, col, row, src ?? {}, src);
     if (!spot) return null;
     const result = src && srcField ? swapInto(srcField, src, f, spot) : replaceAt(f, gameId, spot);
     return result && { ...result, landing: { field: f.id, ...result.landing } };
@@ -495,14 +495,66 @@
     );
   }
 
+  /** Gives a tile another size and returns it, or null if there is no room. */
+  function reshape(f: BoardField, slot: BoardSlot, format: Format, anchored = false): BoardSlot | null {
+    const out = growing(f, (fits) => resizeIn(f, slot, format, fits, anchored));
+    const tile = out?.slots.at(-1);
+    if (!out || !tile) return null;
+    Object.assign(f, out);
+    makeRoom(f);
+    return tile;
+  }
+
   function resizeTile(f: BoardField, at: { col: number; row: number }, size: TileSize) {
     const slot = slotAt(f, at);
     if (!slot || (slot.size ?? "normal") === size) return;
-    const out = growing(f, (fits) => resizeIn(f, slot, size, fits));
-    if (!out) return app.error(t("In diesem Feld ist kein Platz für diese Größe"));
-    Object.assign(f, out);
-    makeRoom(f);
+    const tile = reshape(f, slot, { size });
+    if (!tile) return app.error(t("In diesem Feld ist kein Platz für diese Größe"));
+    const open = listing;
     unpick();
+    if (open) listing = { field: f.id, col: tile.col, row: tile.row };
+  }
+
+  /** Pulls a band to another length by its corner, in whole slots. Each step
+   * starts from how the board was before, so pulling back undoes it all. */
+  function pullBand(e: PointerEvent, f: BoardField, tile: Tile) {
+    if (!draft || e.button !== 0) return;
+    e.preventDefault();
+    unpick();
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const flow = tile.flow ?? "single";
+    const before = $state.snapshot(draft.fields);
+    const own = span(tile);
+    const step = { x: CW + GAP, y: slotH(f) + GAP };
+    const least = { cols: flow === "horizontal" ? 2 : 1, rows: flow === "vertical" ? 2 : 1 };
+    let now = own;
+    dragging = { id: f.id, mode: "band", blocked: false };
+    const pull = (to: typeof now) => {
+      for (const o of draft?.fields ?? []) Object.assign(o, structuredClone(before.find((b) => b.id === o.id)));
+      if (to.cols === own.cols && to.rows === own.rows) return true;
+      const slot = slotAt(f, tile);
+      return !!slot && !!reshape(f, slot, bandFormat(flow, to.cols, to.rows), true);
+    };
+    const move = (ev: PointerEvent) => {
+      const to = {
+        cols: Math.min(MAX_FIELD_COLS, Math.max(least.cols, own.cols + Math.round((ev.clientX - e.clientX) / step.x))),
+        rows: Math.min(MAX_FIELD_ROWS, Math.max(least.rows, own.rows + Math.round((ev.clientY - e.clientY) / step.y))),
+      };
+      if (to.cols === now.cols && to.rows === now.rows) return;
+      // No room: it keeps the last size that had some.
+      if (pull(to)) now = to;
+      else pull(now);
+    };
+    const up = () => {
+      dragging = null;
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
   }
 
   // ---- switchers -------------------------------------------------------------
@@ -544,16 +596,17 @@
   /** Changes how a switcher shows its games, and its size if that does not
    * suit the new way. */
   function setFlow(f: BoardField, slot: BoardSlot, flow: Flow) {
+    if ((slot.flow ?? "single") === flow) return;
     const sizes = sizesFor(flow);
-    if (!sizes.some((s) => s.id === (slot.size ?? "normal"))) {
-      const out = growing(f, (fits) => resizeIn(f, slot, sizes[0].id, fits));
-      const tile = out?.slots.at(-1);
-      if (!out || !tile) return app.error(t("In diesem Feld ist kein Platz für diese Größe"));
-      tile.flow = flow;
-      Object.assign(f, out);
-      makeRoom(f);
-      listing = { field: f.id, col: tile.col, row: tile.row };
-    } else slot.flow = flow;
+    if (sizes.some((s) => s.id === (slot.size ?? "normal"))) {
+      slot.flow = flow;
+      return;
+    }
+    const tile = reshape(f, slot, { size: sizes[0].id });
+    if (!tile) return app.error(t("In diesem Feld ist kein Platz für diese Größe"));
+    const placed = slotAt(f, tile);
+    if (placed) placed.flow = flow;
+    listing = { field: f.id, col: tile.col, row: tile.row };
   }
 
   /** Puts games of a switcher back into the field, each on its own. */
@@ -733,15 +786,18 @@
                 <SwitcherGames
                   games={gamesOf(slot).flatMap((id) => app.byId.get(id) ?? [])}
                   flow={slot.flow ?? "single"}
+                  size={slot.size ?? "normal"}
                   onflow={(flow) => setFlow(f, slot, flow)}
+                  onsize={(size) => resizeTile(f, at, size)}
                   ontake={(g) => takeOut(f, slot, [g.id])}
                   onsplit={() => split(f, at)}
                   onclose={() => (listing = null)} />
               {/if}
             {/if}
             <div class="slots" class:scrolls={scrolls(f)} use:sideScroll style="grid-template-columns: repeat({gridCols(f)}, var(--cw)); grid-template-rows: repeat({f.rows}, {slotH(f)}px)">
-              {#each cells(f) as { col, row, size, games, flow } (`${col}:${row}`)}
-                {@const sp = span(size)}
+              {#each cells(f) as tile (`${tile.col}:${tile.row}`)}
+                {@const { col, row, size, games, flow } = tile}
+                {@const sp = span(tile)}
                 {@const key = `${f.id}:${col}:${row}`}
                 {@const g = editing ? games[0] : shownGame(key, games)}
                 <div
@@ -855,12 +911,25 @@
                               <button onclick={() => split(f, { col, row })} title={t("Switcher auflösen")}>{t("Auflösen")}</button>
                             </span>
                           {/if}
-                          <button class="remove" onclick={() => removeTile(f, { col, row, size, games })} aria-label={several ? t("Switcher aus dem Feld nehmen") : t("{name} aus dem Feld nehmen", { name: g.name })} title={t("Entfernen")}><Icon name="close" size={14} /></button>
+                          <button class="remove" onclick={() => removeTile(f, tile)} aria-label={several ? t("Switcher aus dem Feld nehmen") : t("{name} aus dem Feld nehmen", { name: g.name })} title={t("Entfernen")}><Icon name="close" size={14} /></button>
                           <span class="sizes" role="group" aria-label={t("Größe von {name}", { name: g.name })}>
                             {#each sizesFor(flow) as s (s.id)}
                               <button class:on={s.id === size} aria-pressed={s.id === size} onclick={() => resizeTile(f, { col, row }, s.id)} aria-label={t(s.label)} title={t(s.label)}><Icon name={s.icon} size={16} /></button>
                             {/each}
                           </span>
+                          {#if band}
+                            <!-- Draggable itself, or the tile would be dragged instead. -->
+                            <button
+                              class="resize"
+                              draggable="true"
+                              ondragstart={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                              }}
+                              onpointerdown={(e) => pullBand(e, f, tile)}
+                              aria-label={t("Länge des Bands ändern")}
+                              title={t("Länge ändern")}></button>
+                          {/if}
                         {/if}
                       {:else if band}
                         {@render running()}
@@ -886,7 +955,7 @@
                 </div>
               {/each}
               {#if landing?.field === f.id}
-                {@const sp = span(landing.size)}
+                {@const sp = span(landing)}
                 <div class="landing" style="grid-area: {landing.row + 1} / {landing.col + 1} / span {sp.rows} / span {sp.cols}"></div>
               {/if}
             </div>
@@ -1550,6 +1619,19 @@
     border-radius: 0 0 8px 0;
     cursor: nwse-resize;
     touch-action: none;
+  }
+  .game .resize {
+    right: 0;
+    bottom: 0;
+    width: 28px;
+    height: 28px;
+    border-width: 0 5px 5px 0;
+    border-radius: 0 0 10px 0;
+    filter: drop-shadow(0 0 2px rgb(0 0 0 / 0.8));
+  }
+  /* Above the corner to pull. */
+  .game.band .switcher {
+    bottom: 34px;
   }
   .pool {
     width: 320px;

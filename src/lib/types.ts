@@ -393,6 +393,9 @@ export interface BoardSlot {
   others?: number[];
   /** How a switcher shows its games. */
   flow?: Flow;
+  /** Slots a band with the size "custom" takes. */
+  cols?: number;
+  rows?: number;
 }
 
 /** One game after the other, or a band of covers running past. */
@@ -404,7 +407,10 @@ export const FLOWS: { id: Flow; label: string; icon: string }[] = [
   { id: "vertical", label: "Band vertikal", icon: "bandVertical" },
 ];
 
-export type TileSize = "normal" | "big" | "banner" | "strip" | "tower";
+export type TileSize = "normal" | "big" | "banner" | "strip" | "tower" | "custom";
+
+/** The size of a tile, as in its slot. */
+export type Format = Pick<BoardSlot, "size" | "cols" | "rows">;
 
 /** Tile sizes in slots, and what they are for. The first one for a flow is
  * what a switcher gets if its size does not suit it. */
@@ -415,6 +421,12 @@ export const TILE_SIZES: { id: TileSize; label: string; icon: string; cols: numb
   { id: "tower", label: "Hochkant", icon: "tileTower", cols: 1, rows: 3, flows: ["vertical"] },
   { id: "big", label: "Groß", icon: "tileBig", cols: 2, rows: 2, flows: ["single", "horizontal", "vertical"] },
 ];
+
+/** The size a band gets when pulled to this many slots. */
+export function bandFormat(flow: Flow, cols: number, rows: number): Format {
+  const known = sizesFor(flow).find((s) => s.cols === cols && s.rows === rows);
+  return known ? { size: known.id } : { size: "custom", cols, rows };
+}
 
 export const sizesFor = (flow: Flow = "single") => TILE_SIZES.filter((s) => s.flows.includes(flow));
 
