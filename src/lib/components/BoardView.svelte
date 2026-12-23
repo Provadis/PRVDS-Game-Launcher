@@ -3,8 +3,10 @@
   import { untrack } from "svelte";
   import { api } from "$lib/api";
   import { app } from "$lib/state.svelte";
-  import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, statusLabel, type Board, type BoardField, type Game } from "$lib/types";
+  import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, TILE_SIZES, statusLabel, type Board, type BoardField, type Game, type TileSize } from "$lib/types";
+  import { playedLine } from "$lib/format";
   import { auraOf, boardAuraOn, fieldWash, rgba } from "$lib/aura";
+  import { area, dropSpot, placeFor, replaceAt, span, swapInto } from "$lib/tiles";
   import BackgroundPicker from "./BackgroundPicker.svelte";
   import BoardBackdrop from "./BoardBackdrop.svelte";
   import Cover from "./Cover.svelte";
@@ -58,15 +60,25 @@
     return Math.max(f.cols, Math.ceil(autoGames(f).length / f.rows));
   }
   /** Every game in a field with its place. */
-  function placed(f: BoardField): { col: number; row: number; game: Game }[] {
+  function placed(f: BoardField): { col: number; row: number; size: TileSize; game: Game }[] {
     if (auto(f)) {
       const cols = gridCols(f);
-      return autoGames(f).map((game, i) => ({ col: i % cols, row: Math.floor(i / cols), game }));
+      return autoGames(f).map((game, i) => ({ col: i % cols, row: Math.floor(i / cols), size: "normal", game }));
     }
     return f.slots.flatMap((s) => {
       const game = app.byId.get(s.gameId);
-      return game ? [{ col: s.col, row: s.row, game }] : [];
+      return game ? [{ col: s.col, row: s.row, size: s.size ?? "normal", game }] : [];
     });
+  }
+  /** What the slot grid shows, row by row: games and the free slots between. */
+  function cells(f: BoardField): { col: number; row: number; size: TileSize; game: Game | null }[] {
+    const games = placed(f);
+    const taken = new Set(games.flatMap((g) => area(g).map(String)));
+    const out: ReturnType<typeof cells> = [...games];
+    const cols = gridCols(f);
+    for (let row = 0; row < f.rows; row++)
+      for (let col = 0; col < cols; col++) if (!taken.has(String([col, row]))) out.push({ col, row, size: "normal", game: null });
+    return out.sort((a, b) => a.row - b.row || a.col - b.col);
   }
   /** What a field that fills itself shows, for the edit mode. */
   function autoLabel(f: BoardField) {
@@ -81,7 +93,6 @@
   let editing = $derived(draft !== null);
   let saving = $state(false);
   let search = $state("");
-  let dropSlot = $state<string | null>(null);
   let pickingBg = $state(false);
 
   // Cover colours that tint the fields ("aura"), keyed by game and cover.
@@ -104,9 +115,9 @@
     if (!auraOn) return null;
     // Only what is in view at first counts, so a long collection does not
     // turn into a grey average.
-    const colours = placed(f).flatMap(({ col, game }) => {
+    const colours = placed(f).flatMap(({ col, size, game }) => {
       const rgb = col < f.cols ? auraFor(game) : undefined;
-      return rgb ? [{ col, rgb }] : [];
+      return rgb ? [{ col: col + (span(size).cols - 1) / 2, rgb }] : [];
     });
     return fieldWash(f.cols, colours);
   }
@@ -212,8 +223,8 @@
     el.setPointerCapture(e.pointerId);
     const start = { px: e.clientX, py: e.clientY, x: f.x, y: f.y, cols: f.cols, rows: f.rows };
     // Shrinking never cuts off a placed game.
-    const minCols = Math.max(1, ...f.slots.map((s) => s.col + 1));
-    const minRows = Math.max(1, ...f.slots.map((s) => s.row + 1));
+    const minCols = Math.max(1, ...f.slots.map((s) => s.col + span(s.size).cols));
+    const minRows = Math.max(1, ...f.slots.map((s) => s.row + span(s.size).rows));
     dragging = { id: f.id, blocked: false };
     const move = (ev: PointerEvent) => {
       const dx = ev.clientX - start.px;
@@ -249,56 +260,67 @@
   const SLOT_MIME = "application/x-board-slot";
   const GAME_MIME = "application/x-game-id";
 
-  function gameAt(f: BoardField, col: number, row: number): Game | null {
-    if (auto(f)) return autoGames(f)[row * gridCols(f) + col] ?? null;
-    const s = f.slots.find((x) => x.col === col && x.row === row);
-    return s ? (app.byId.get(s.gameId) ?? null) : null;
-  }
+  /** The game being dragged; its data can't be read before the drop. */
+  let dragged: { gameId: number; from: { field: string; col: number; row: number } | null } | null = null;
+  /** Where it would land. */
+  let landing = $state<{ field: string; col: number; row: number; size: TileSize } | null>(null);
 
-  function slotKey(f: BoardField, col: number, row: number) {
-    return `${f.id}:${col}:${row}`;
-  }
-
-  function setSlot(f: BoardField, col: number, row: number, gameId: number | null) {
-    f.slots = f.slots.filter((s) => !(s.col === col && s.row === row));
-    if (gameId !== null) f.slots.push({ col, row, gameId });
-  }
-
-  function dragGame(e: DragEvent, gameId: number, from?: string) {
+  function dragGame(e: DragEvent, gameId: number, from: typeof landing = null) {
+    dragged = { gameId, from: from && { field: from.field, col: from.col, row: from.row } };
     e.dataTransfer?.setData(GAME_MIME, String(gameId));
-    if (from) e.dataTransfer?.setData(SLOT_MIME, from);
+    if (from) e.dataTransfer?.setData(SLOT_MIME, "1");
     if (e.dataTransfer) e.dataTransfer.effectAllowed = "copyMove";
   }
 
-  function canDrop(e: DragEvent, f: BoardField) {
-    return !!draft && !auto(f) && !!e.dataTransfer?.types.includes(GAME_MIME);
+  function dragEnd() {
+    dragged = null;
+    landing = null;
   }
 
-  function dropOnSlot(e: DragEvent, f: BoardField, col: number, row: number) {
+  const slotAt = (f: BoardField, at: { col: number; row: number }) => f.slots.find((s) => s.col === at.col && s.row === at.row);
+
+  /** What dropping the dragged game on a slot does: where it lands and the
+   * fields' slots after that. Null if there is no room for it. */
+  function planDrop(f: BoardField, col: number, row: number) {
+    if (!draft || !dragged || auto(f)) return null;
+    const { gameId, from } = dragged;
+    const srcField = from && draft.fields.find((x) => x.id === from.field);
+    const src = from && srcField ? slotAt(srcField, from) : undefined;
+    const spot = dropSpot(f, col, row, src?.size ?? "normal", src);
+    if (!spot) return null;
+    const result = src && srcField ? swapInto(srcField, src, f, spot) : replaceAt(f, gameId, spot);
+    return result && { ...result, landing: { field: f.id, ...result.landing } };
+  }
+
+  function onSlotOver(e: DragEvent, f: BoardField, col: number, row: number) {
+    const plan = planDrop(f, col, row);
+    landing = plan?.landing ?? null;
+    if (plan) e.preventDefault();
+  }
+
+  function onSlotDrop(e: DragEvent, f: BoardField, col: number, row: number) {
     e.preventDefault();
-    dropSlot = null;
-    if (!draft) return;
-    const gameId = Number(e.dataTransfer?.getData(GAME_MIME));
-    if (!gameId) return;
-    const from = e.dataTransfer?.getData(SLOT_MIME);
-    const here = f.slots.find((s) => s.col === col && s.row === row)?.gameId ?? null;
-    if (from) {
-      // Moving within the board: swap with whatever sits here.
-      const [fid, c, r] = from.split(":");
-      const src = draft.fields.find((x) => x.id === fid);
-      if (!src || (src.id === f.id && Number(c) === col && Number(r) === row)) return;
-      setSlot(src, Number(c), Number(r), here);
-    }
-    setSlot(f, col, row, gameId);
+    const plan = planDrop(f, col, row);
+    for (const [field, slots] of plan?.slots ?? []) field.slots = slots;
+    dragEnd();
   }
 
   function dropOnPool(e: DragEvent) {
     e.preventDefault();
-    const from = e.dataTransfer?.getData(SLOT_MIME);
-    if (!from || !draft) return;
-    const [fid, c, r] = from.split(":");
-    const src = draft.fields.find((x) => x.id === fid);
-    if (src) setSlot(src, Number(c), Number(r), null);
+    const from = dragged?.from;
+    const src = from && draft?.fields.find((x) => x.id === from.field);
+    if (src) take(src, from);
+    dragEnd();
+  }
+
+  function take(f: BoardField, at: { col: number; row: number }) {
+    f.slots = f.slots.filter((s) => s.col !== at.col || s.row !== at.row);
+  }
+
+  function resizeTile(f: BoardField, at: { col: number; row: number }, size: TileSize) {
+    const slot = slotAt(f, at);
+    const place = slot && placeFor(f, slot, size);
+    if (slot && place) Object.assign(slot, place, { size });
   }
 
   // Leave edit mode when switching to another board.
@@ -394,46 +416,63 @@
               {/if}
             </header>
             <div class="slots" class:scrolls={scrolls(f)} use:sideScroll style="grid-template-columns: repeat({gridCols(f)}, var(--cw)); grid-template-rows: repeat({f.rows}, var(--ch))">
-              {#each { length: f.rows } as _, row}
-                {#each { length: gridCols(f) } as _, col}
-                  {@const g = gameAt(f, col, row)}
-                  {@const key = slotKey(f, col, row)}
-                  <div
-                    class="slot"
-                    class:filled={!!g}
-                    class:drop={dropSlot === key}
-                    role="listitem"
-                    ondragover={(e) => {
-                      if (canDrop(e, f)) {
-                        e.preventDefault();
-                        dropSlot = key;
-                      }
-                    }}
-                    ondragleave={() => dropSlot === key && (dropSlot = null)}
-                    ondrop={(e) => dropOnSlot(e, f, col, row)}>
-                    {#if g}
-                      {@const aura = auraFor(g)}
-                      <div class="game" class:dim={!g.installed} class:glow={!!aura} style={aura ? `--aura: ${rgba(aura, 1)}` : undefined} draggable={editing && !auto(f)} ondragstart={(e) => dragGame(e, g.id, key)} role="presentation">
-                        {#if editing && auto(f)}
-                          <Cover game={g} showBadge={false} radius={10} />
-                        {:else if editing}
-                          <Cover game={g} showBadge={false} radius={10} />
-                          <button class="remove" onclick={() => setSlot(f, col, row, null)} aria-label={t("{name} aus dem Feld nehmen", { name: g.name })} title={t("Entfernen")}><Icon name="close" size={14} /></button>
-                        {:else}
-                          <button class="open" onclick={() => (app.openGame(g.id))} aria-label={t("{name} öffnen", { name: g.name })} title={g.name}>
-                            <Cover game={g} showBadge={false} radius={10} />
-                          </button>
-                          <button class="play" onclick={() => app.launch(g.id)} aria-label={t("{name} spielen", { name: g.name })} title={t("Spielen")}>
-                            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
-                          </button>
+              {#each cells(f) as { col, row, size, game: g } (`${col}:${row}`)}
+                {@const sp = span(size)}
+                <div
+                  class="slot"
+                  class:filled={!!g}
+                  style="grid-area: {row + 1} / {col + 1} / span {sp.rows} / span {sp.cols}"
+                  role="listitem"
+                  ondragover={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    onSlotOver(e, f, col + Math.floor(((e.clientX - r.left) / r.width) * sp.cols), row + Math.floor(((e.clientY - r.top) / r.height) * sp.rows));
+                  }}
+                  ondragleave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && (landing = null)}
+                  ondrop={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    onSlotDrop(e, f, col + Math.floor(((e.clientX - r.left) / r.width) * sp.cols), row + Math.floor(((e.clientY - r.top) / r.height) * sp.rows));
+                  }}>
+                  {#if g}
+                    {@const aura = auraFor(g)}
+                    {@const large = size !== "normal"}
+                    {#snippet art()}
+                      <Cover game={g} showBadge={false} radius={large ? 14 : 10} fill={large} wide={size === "banner"} title={!large} />
+                      {#if large}
+                        <span class="caption {size}"><span class="cname">{g.name}</span><span class="cline">{g.installed ? playedLine(g) : t("Nicht installiert")}</span></span>
+                      {/if}
+                    {/snippet}
+                    <div class="game" class:dim={!g.installed} class:glow={!!aura} style={aura ? `--aura: ${rgba(aura, 1)}` : undefined} draggable={editing && !auto(f)} ondragstart={(e) => dragGame(e, g.id, { field: f.id, col, row, size })} ondragend={dragEnd} role="presentation">
+                      {#if editing}
+                        {@render art()}
+                        {#if !auto(f)}
+                          <button class="remove" onclick={() => take(f, { col, row })} aria-label={t("{name} aus dem Feld nehmen", { name: g.name })} title={t("Entfernen")}><Icon name="close" size={14} /></button>
+                          {@const sizes = TILE_SIZES.filter((s) => s.id === size || placeFor(f, { col, row, gameId: g.id, size }, s.id))}
+                          {#if sizes.length > 1}
+                            <span class="sizes" role="group" aria-label={t("Größe von {name}", { name: g.name })}>
+                              {#each sizes as s (s.id)}
+                                <button class:on={s.id === size} aria-pressed={s.id === size} onclick={() => resizeTile(f, { col, row }, s.id)} aria-label={t(s.label)} title={t(s.label)}><Icon name={s.icon} size={16} /></button>
+                              {/each}
+                            </span>
+                          {/if}
                         {/if}
-                      </div>
-                    {:else if editing && !auto(f)}
-                      <span class="plus" aria-hidden="true">+</span>
-                    {/if}
-                  </div>
-                {/each}
+                      {:else}
+                        <button class="open" onclick={() => (app.openGame(g.id))} aria-label={t("{name} öffnen", { name: g.name })} title={g.name}>
+                          {@render art()}
+                        </button>
+                        <button class="play" onclick={() => app.launch(g.id)} aria-label={t("{name} spielen", { name: g.name })} title={t("Spielen")}>
+                          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z" /></svg>
+                        </button>
+                      {/if}
+                    </div>
+                  {:else if editing && !auto(f)}
+                    <span class="plus" aria-hidden="true">+</span>
+                  {/if}
+                </div>
               {/each}
+              {#if landing?.field === f.id}
+                {@const sp = span(landing.size)}
+                <div class="landing" style="grid-area: {landing.row + 1} / {landing.col + 1} / span {sp.rows} / span {sp.cols}"></div>
+              {/if}
             </div>
             {#if editing}
               <button class="resize" onpointerdown={(e) => startDrag(e, f, "resize")} aria-label={t("Feldgröße ändern")} title={t("Größe ändern")}></button>
@@ -690,9 +729,76 @@
     display: grid;
     place-items: center;
   }
-  .slot.drop {
-    outline: 2px solid var(--accent);
+  /* The whole area a dragged game will take. */
+  .landing {
+    pointer-events: none;
+    z-index: 2;
+    border-radius: 12px;
+    outline: 3px solid var(--accent);
     outline-offset: 2px;
+    background: color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+  .caption {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 56px 20px 18px;
+    border-radius: 0 0 14px 14px;
+    background: linear-gradient(0deg, rgb(8 9 12 / 0.88) 0%, rgb(8 9 12 / 0.55) 55%, transparent 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    text-align: left;
+    color: #fff;
+    pointer-events: none;
+  }
+  .cname {
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.1;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+  .big .cname {
+    font-size: 30px;
+  }
+  .cline {
+    font-size: 13px;
+    color: #e4e2df;
+  }
+  /* Room for the play button. */
+  .game:hover .caption {
+    padding-right: 60px;
+  }
+  .sizes {
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    display: flex;
+    padding: 2px;
+    border-radius: 10px;
+    background: rgba(10, 11, 14, 0.85);
+  }
+  .sizes button {
+    width: 25px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: #fff;
+    display: grid;
+    place-items: center;
+  }
+  .sizes button:hover {
+    background: rgba(255, 255, 255, 0.16);
+  }
+  .sizes button.on {
+    background: var(--accent);
+    color: var(--on-accent);
   }
   .plus {
     color: var(--text-muted);
@@ -713,7 +819,10 @@
     padding: 0;
     border: 0;
     background: none;
+    position: relative;
+    display: block;
     width: 100%;
+    height: 100%;
     border-radius: 10px;
     transition: transform 0.18s ease;
   }

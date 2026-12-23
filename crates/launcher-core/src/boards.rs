@@ -133,6 +133,39 @@ pub struct BoardSlot {
     pub col: u32,
     pub row: u32,
     pub game_id: i64,
+    /// `col` and `row` are the top left corner of a larger tile.
+    #[serde(default)]
+    pub size: TileSize,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TileSize {
+    Big,
+    Banner,
+    /// Also what a size from a newer version becomes.
+    #[default]
+    #[serde(other)]
+    Normal,
+}
+
+impl TileSize {
+    /// Columns and rows it takes.
+    pub fn span(self) -> (u32, u32) {
+        match self {
+            TileSize::Normal => (1, 1),
+            TileSize::Big => (2, 2),
+            TileSize::Banner => (3, 1),
+        }
+    }
+}
+
+impl BoardSlot {
+    fn cells(&self) -> impl Iterator<Item = (u32, u32)> + use<> {
+        let (col, row) = (self.col, self.row);
+        let (cols, rows) = self.size.span();
+        (0..rows).flat_map(move |r| (0..cols).map(move |c| (col + c, row + r)))
+    }
 }
 
 /// What is stored in the database (everything but id and name).
@@ -145,7 +178,8 @@ pub struct BoardLayout {
 
 /// Cleans up a board coming from the UI or an older save: sizes within
 /// bounds, unique field ids, slots inside their field, one game per slot,
-/// and only games that still exist.
+/// and only games that still exist. A large tile that sticks out or covers
+/// another game gets the normal size, so no game is lost.
 pub fn normalize_fields(
     fields: Vec<BoardField>,
     game_exists: impl Fn(i64) -> bool,
@@ -181,6 +215,17 @@ pub fn normalize_fields(
                     && taken.insert((s.col, s.row))
             });
             f.slots.sort_by_key(|s| (s.row, s.col));
+            for s in &mut f.slots {
+                let own = (s.col, s.row);
+                let fits = s
+                    .cells()
+                    .all(|c| c == own || (c.0 < f.cols && c.1 < f.rows && !taken.contains(&c)));
+                if fits {
+                    taken.extend(s.cells());
+                } else {
+                    s.size = TileSize::Normal;
+                }
+            }
             f
         })
         .collect()
@@ -191,7 +236,75 @@ mod tests {
     use super::*;
 
     fn slot(col: u32, row: u32, game_id: i64) -> BoardSlot {
-        BoardSlot { col, row, game_id }
+        BoardSlot {
+            col,
+            row,
+            game_id,
+            size: TileSize::Normal,
+        }
+    }
+
+    #[test]
+    fn large_tiles_never_overlap_or_stick_out() {
+        let sized = |col, row, game_id, size| BoardSlot {
+            size,
+            ..slot(col, row, game_id)
+        };
+        let field = |slots| BoardField {
+            cols: 5,
+            rows: 2,
+            slots,
+            ..Default::default()
+        };
+        let sizes = |slots| {
+            let out = normalize_fields(vec![field(slots)], |_| true);
+            let slots = &out[0].slots;
+            let mut cells: Vec<_> = slots.iter().flat_map(|s| s.cells()).collect();
+            let count = cells.len();
+            cells.sort();
+            cells.dedup();
+            assert_eq!(cells.len(), count, "overlap");
+            assert!(cells.iter().all(|c| c.0 < 5 && c.1 < 2), "sticks out");
+            slots
+                .iter()
+                .map(|s| (s.game_id, s.size))
+                .collect::<Vec<_>>()
+        };
+        use TileSize::*;
+        assert_eq!(
+            sizes(vec![
+                sized(2, 1, 3, Banner),
+                sized(0, 0, 1, Big),
+                sized(2, 0, 2, Banner)
+            ]),
+            [(1, Big), (2, Banner), (3, Banner)]
+        );
+        // No room at the edge.
+        assert_eq!(
+            sizes(vec![sized(3, 0, 1, Banner), sized(0, 1, 2, Big)]),
+            [(1, Normal), (2, Normal)]
+        );
+        // Another game is in the way, also one that comes later.
+        assert_eq!(
+            sizes(vec![sized(0, 0, 1, Big), slot(1, 1, 2)]),
+            [(1, Normal), (2, Normal)]
+        );
+        // Two large ones that would share a cell: the first keeps its size.
+        assert_eq!(
+            sizes(vec![sized(1, 0, 1, Big), sized(0, 1, 2, Banner)]),
+            [(1, Big), (2, Normal)]
+        );
+    }
+
+    #[test]
+    fn slots_without_or_with_unknown_size_are_normal() {
+        let json = r#"[{"col":0,"row":0,"gameId":1},{"col":1,"row":0,"gameId":2,"size":"huge"},{"col":2,"row":0,"gameId":2,"size":"banner"}]"#;
+        let slots: Vec<BoardSlot> = serde_json::from_str(json).unwrap();
+        let sizes: Vec<_> = slots.iter().map(|s| s.size).collect();
+        assert_eq!(
+            sizes,
+            [TileSize::Normal, TileSize::Normal, TileSize::Banner]
+        );
     }
 
     #[test]

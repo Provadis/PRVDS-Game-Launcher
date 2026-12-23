@@ -1864,11 +1864,13 @@ mod tests {
                 col: 0,
                 row: 0,
                 game_id: a.id,
+                size: Default::default(),
             },
             BoardSlot {
                 col: 2,
                 row: 0,
                 game_id: b.id,
+                size: Default::default(),
             },
         ];
         board.fields.push(BoardField {
@@ -1879,6 +1881,7 @@ mod tests {
                 col: 1,
                 row: 0,
                 game_id: a.id,
+                size: Default::default(),
             }],
             ..Default::default()
         });
@@ -1894,7 +1897,8 @@ mod tests {
             vec![BoardSlot {
                 col: 2,
                 row: 0,
-                game_id: b.id
+                game_id: b.id,
+                size: Default::default(),
             }]
         );
         assert!(after.fields[1].slots.is_empty());

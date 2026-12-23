@@ -421,6 +421,12 @@ export const en: Record<string, string> = {
     "When you close the window, the launcher stays in the tray next to the clock, so it keeps counting your playtime. You can change this in the settings.",
   "Ganz beenden": "Quit completely",
 
+  // Tile sizes
+  "Normal": "Normal",
+  "Groß": "Large",
+  "Banner": "Banner",
+  "Größe von {name}": "Size of {name}",
+
   // Suggestions
   "Vorschläge": "Suggestions",
   "Oben auf „Alle Spiele“ Spiele vorschlagen": "Suggest games at the top of “All games”",
