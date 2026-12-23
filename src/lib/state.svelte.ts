@@ -2,6 +2,7 @@ import { api } from "./api";
 import { logError } from "./log";
 import { emptyQuery, type Board, type Collection, type Game, type GameQuery, type LaunchProgress, type Layout, type SavedView } from "./types";
 import { readPref } from "./prefs";
+import { gamesOf, withGames } from "./tiles";
 import { t } from "./i18n.svelte";
 
 export type Screen =
@@ -112,9 +113,9 @@ class AppState {
 
   remove(id: number) {
     this.games = this.games.filter((g) => g.id !== id);
-    // Boards keep a gap where the game was.
+    // Boards keep a gap where the game was, a switcher its other games.
     for (const b of this.boards)
-      for (const f of b.fields) f.slots = f.slots.filter((s) => s.gameId !== id);
+      for (const f of b.fields) f.slots = f.slots.flatMap((s) => withGames(s, gamesOf(s).filter((g) => g !== id)));
   }
 
   /** The query sent to the backend: user filters plus the selected source. */

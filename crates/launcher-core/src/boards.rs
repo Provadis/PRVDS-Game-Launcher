@@ -158,7 +158,7 @@ impl Default for BoardField {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BoardSlot {
     pub col: u32,
@@ -167,6 +167,10 @@ pub struct BoardSlot {
     /// `col` and `row` are the top left corner of a larger tile.
     #[serde(default)]
     pub size: TileSize,
+    /// Not empty: the tile is a switcher that goes through `game_id` and
+    /// then these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -197,6 +201,22 @@ impl BoardSlot {
         let (cols, rows) = self.size.span();
         (0..rows).flat_map(move |r| (0..cols).map(move |c| (col + c, row + r)))
     }
+
+    /// Drops games that are gone or listed twice; the next one of a switcher
+    /// moves up. False if none is left.
+    fn keep_games(&mut self, exists: impl Fn(i64) -> bool) -> bool {
+        let mut seen = HashSet::new();
+        let mut games = std::iter::once(self.game_id)
+            .chain(std::mem::take(&mut self.others))
+            .filter(|&g| exists(g) && seen.insert(g));
+        let Some(first) = games.next() else {
+            return false;
+        };
+        let others = games.collect();
+        self.game_id = first;
+        self.others = others;
+        true
+    }
 }
 
 /// What is stored in the database (everything but id and name).
@@ -219,7 +239,7 @@ impl Default for BoardLayout {
 }
 
 /// Cleans up a board coming from the UI or an older save: sizes within
-/// bounds, unique field ids, slots inside their field, one game per slot,
+/// bounds, unique field ids, slots inside their field, one tile per slot,
 /// and only games that still exist. A large tile that sticks out or covers
 /// another game gets the normal size, so no game is lost.
 pub fn normalize_fields(
@@ -251,10 +271,10 @@ pub fn normalize_fields(
                 f.slots.clear();
             }
             let mut taken = HashSet::new();
-            f.slots.retain(|s| {
+            f.slots.retain_mut(|s| {
                 s.col < f.cols
                     && s.row < f.rows
-                    && game_exists(s.game_id)
+                    && s.keep_games(&game_exists)
                     && taken.insert((s.col, s.row))
             });
             f.slots.sort_by_key(|s| (s.row, s.col));
@@ -283,8 +303,47 @@ mod tests {
             col,
             row,
             game_id,
-            size: TileSize::Normal,
+            ..Default::default()
         }
+    }
+
+    #[test]
+    fn switchers_keep_only_games_that_exist() {
+        let switcher = |col, game_id, others: &[i64]| BoardSlot {
+            others: others.to_vec(),
+            ..slot(col, 0, game_id)
+        };
+        let out = normalize_fields(
+            vec![BoardField {
+                cols: 5,
+                slots: vec![
+                    switcher(0, 1, &[2, 99, 1, 3, 2]),
+                    switcher(1, 99, &[2, 3]),
+                    switcher(2, 99, &[1]),
+                    switcher(3, 99, &[99]),
+                    slot(4, 0, 2),
+                ],
+                ..Default::default()
+            }],
+            |id| id != 99,
+        );
+        assert_eq!(
+            out[0].slots,
+            [
+                switcher(0, 1, &[2, 3]),
+                switcher(1, 2, &[3]),
+                slot(2, 0, 1),
+                slot(4, 0, 2),
+            ]
+        );
+    }
+
+    #[test]
+    fn slots_without_other_games_are_stored_as_before() {
+        assert_eq!(
+            serde_json::to_string(&slot(1, 0, 7)).unwrap(),
+            r#"{"col":1,"row":0,"gameId":7,"size":"normal"}"#
+        );
     }
 
     #[test]

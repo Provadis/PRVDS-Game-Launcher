@@ -63,6 +63,7 @@ räumt die Verknüpfungen vom Desktop und misst nebenbei deine Spielzeit.
 | 🌍 **Deutsch und Englisch** | Umschaltbar in den Einstellungen. Beim ersten Start gilt die Windows-Sprache. |
 | 🎨 **Stil pro Feld** | Milchglas, ohne Kasten oder mit farbigem Rand aus den Covern: Jedes Feld auf einem Board sieht aus, wie du willst. |
 | 🖼️ **Kachelgrößen auf Boards** | Lieblingsspiele stehen groß oder als Banner auf dem Board, mit Name und Spielzeit. |
+| 🔄 **Switcher auf Boards** | Mehrere Spiele in einer Kachel, die von selbst durchwechselt. Das gezeigte Spiel startest du direkt, und auflösen lässt sich der Switcher jederzeit. |
 | 🎲 **Was spiele ich heute?** | Die Bühne auf „Alle Spiele“ schlägt jeden Tag andere Spiele vor. Wer sich nicht entscheiden kann, lässt das Los entscheiden. |
 | 💽 **Speicherplatz** | Zeigt, wie viel Platz jedes Spiel belegt und wie voll die Laufwerke sind. Große, lange nicht gespielte Spiele fallen sofort auf. |
 | ☑️ **Mehrere Spiele bearbeiten** | Mit Strg+Klick, Umschalt+Klick oder „Auswählen“ markieren und zusammen taggen, in Sammlungen legen, verstecken oder den Status setzen, mit „Rückgängig“. |
