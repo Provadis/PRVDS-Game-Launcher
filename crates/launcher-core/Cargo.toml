@@ -18,6 +18,7 @@ sysinfo = { version = "0.37", default-features = false, features = ["system", "d
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 percent-encoding = "2"
 base64 = "0.22"
+open = "5"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
 [target.'cfg(windows)'.dependencies]

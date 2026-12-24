@@ -11,7 +11,8 @@ use launcher_core::shortcuts::{ShortcutDifferences, shortcut_differences};
 use launcher_core::util::now;
 use tauri::{AppHandle, Manager, State};
 
-use crate::commands::{CmdResult, blocking, enrich_games, err};
+use crate::commands::art::complete_games;
+use crate::commands::{CmdResult, blocking, err};
 use crate::state::{AppState, JournalNotice};
 
 /// Makes the daily backup shortly after the start, and looks again every hour
@@ -88,7 +89,7 @@ pub async fn restore_backup(app: AppHandle, name: String) -> CmdResult<ShortcutD
             &state.importer.entries().map_err(err)?,
         );
         let app = app.clone();
-        std::thread::spawn(move || enrich_games(app, without_art));
+        std::thread::spawn(move || complete_games(&app, without_art));
         Ok(differences)
     })
     .await

@@ -101,42 +101,35 @@ pub fn inspect(path: &Path) -> Option<Candidate> {
     })
 }
 
-/// Parses a Windows shell link. The `lnk` crate may panic on unusual files,
-/// so the call is guarded.
+/// Parses a Windows shell link.
 pub fn read_lnk(path: &Path) -> Option<ShortcutInfo> {
-    let path = path.to_path_buf();
-    std::panic::catch_unwind(move || {
-        let link = lnk::ShellLink::open(&path, lnk::encoding::WINDOWS_1252).ok()?;
-        let sd = link.string_data();
-        let mut target = link.link_target();
-        if target.is_none() {
-            // Many shortcuts only carry the shell item id list.
-            if let Some(list) = link.linktarget_id_list() {
-                let items: Vec<&[u8]> =
-                    list.id_list().iter().map(|i| i.data().as_slice()).collect();
-                target = idlist_path(&items);
-            }
+    let link = lnk::ShellLink::open(path, lnk::encoding::WINDOWS_1252).ok()?;
+    let sd = link.string_data();
+    let mut target = link.link_target();
+    if target.is_none() {
+        // Many shortcuts only carry the shell item id list.
+        if let Some(list) = link.linktarget_id_list() {
+            let items: Vec<&[u8]> = list.id_list().iter().map(|i| i.data().as_slice()).collect();
+            target = idlist_path(&items);
         }
-        if target.is_none() {
-            // Fall back to working dir + relative path.
-            if let (Some(wd), Some(rel)) = (sd.working_dir(), sd.relative_path()) {
-                let rel = rel.trim_start_matches(".\\").trim_start_matches("./");
-                let file = file_name_of(rel);
-                target = Some(format!("{}\\{}", wd.trim_end_matches('\\'), file));
-            }
+    }
+    if target.is_none() {
+        // Fall back to working dir + relative path.
+        if let (Some(wd), Some(rel)) = (sd.working_dir(), sd.relative_path()) {
+            let rel = rel.trim_start_matches(".\\").trim_start_matches("./");
+            let file = file_name_of(rel);
+            target = Some(format!("{}\\{}", wd.trim_end_matches('\\'), file));
         }
-        Some(ShortcutInfo {
-            target,
-            arguments: sd
-                .command_line_arguments()
-                .clone()
-                .filter(|s| !s.is_empty()),
-            working_dir: sd.working_dir().clone().filter(|s| !s.is_empty()),
-            icon: sd.icon_location().clone().filter(|s| !s.is_empty()),
-        })
+    }
+    Some(ShortcutInfo {
+        target,
+        arguments: sd
+            .command_line_arguments()
+            .clone()
+            .filter(|s| !s.is_empty()),
+        working_dir: sd.working_dir().clone().filter(|s| !s.is_empty()),
+        icon: sd.icon_location().clone().filter(|s| !s.is_empty()),
     })
-    .ok()
-    .flatten()
 }
 
 /// Rebuilds a file system path from shell item ids (drive item followed by

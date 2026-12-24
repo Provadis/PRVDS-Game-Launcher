@@ -47,6 +47,25 @@ impl ArtworkKeys {
     }
 }
 
+/// Which keys are stored. The keys themselves stay in the backend.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeysSet {
+    steamgriddb: bool,
+    igdb_client_id: bool,
+    igdb_client_secret: bool,
+}
+
+impl From<&ArtworkKeys> for KeysSet {
+    fn from(keys: &ArtworkKeys) -> Self {
+        Self {
+            steamgriddb: keys.steamgriddb.is_some(),
+            igdb_client_id: keys.igdb_client_id.is_some(),
+            igdb_client_secret: keys.igdb_client_secret.is_some(),
+        }
+    }
+}
+
 /// What a service says about its key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -475,7 +494,7 @@ impl ArtClient {
             percent_encoding::utf8_percent_encode(&game.name, percent_encoding::NON_ALPHANUMERIC)
                 .to_string();
         let v = self.sgdb_get(key, &format!("/search/autocomplete/{term}"))?;
-        Ok(pick_sgdb_game(&v, &game.name))
+        Ok(pick_by_name(&v["data"], &game.name).and_then(|g| g["id"].as_i64()))
     }
 
     fn sgdb_options(&self, game: &Game, kind: ArtKind) -> Result<Vec<ArtOption>> {
@@ -555,7 +574,7 @@ impl ArtClient {
             .send()?
             .error_for_status()?
             .json()?;
-        Ok(pick_igdb_game(&v, &game.name))
+        Ok(pick_by_name(&v, &game.name).cloned())
     }
 
     fn igdb_art(&self, game: &Game, kind: ArtKind) -> Result<Vec<ArtOption>> {
@@ -829,31 +848,20 @@ pub fn steam_cdn_urls(appid: &str, kind: ArtKind) -> Vec<String> {
     ]
 }
 
-fn pick_sgdb_game(v: &Value, name: &str) -> Option<i64> {
-    let list = v["data"].as_array()?;
+/// The search hit with this name, else the most similar one if it is close.
+fn pick_by_name<'a>(hits: &'a Value, name: &str) -> Option<&'a Value> {
+    let hits = hits.as_array()?;
     let wanted = normalize_name(name);
-    list.iter()
-        .find(|g| {
-            g["name"]
-                .as_str()
-                .is_some_and(|n| normalize_name(n) == wanted)
-        })
+    let name_of = |hit: &Value| normalize_name(hit["name"].as_str().unwrap_or(""));
+    hits.iter()
+        .find(|h| h["name"].is_string() && name_of(h) == wanted)
         .or_else(|| {
-            list.iter()
-                .map(|g| {
-                    (
-                        g,
-                        strsim::jaro_winkler(
-                            &wanted,
-                            &normalize_name(g["name"].as_str().unwrap_or("")),
-                        ),
-                    )
-                })
+            hits.iter()
+                .map(|h| (h, strsim::jaro_winkler(&wanted, &name_of(h))))
                 .filter(|(_, s)| *s > 0.85)
                 .max_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(g, _)| g)
+                .map(|(h, _)| h)
         })
-        .and_then(|g| g["id"].as_i64())
 }
 
 fn parse_sgdb_images(v: &Value) -> Vec<ArtOption> {
@@ -872,33 +880,6 @@ fn parse_sgdb_images(v: &Value) -> Vec<ArtOption> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-fn pick_igdb_game(v: &Value, name: &str) -> Option<Value> {
-    let list = v.as_array()?;
-    let wanted = normalize_name(name);
-    list.iter()
-        .find(|g| {
-            g["name"]
-                .as_str()
-                .is_some_and(|n| normalize_name(n) == wanted)
-        })
-        .or_else(|| {
-            list.iter()
-                .map(|g| {
-                    (
-                        g,
-                        strsim::jaro_winkler(
-                            &wanted,
-                            &normalize_name(g["name"].as_str().unwrap_or("")),
-                        ),
-                    )
-                })
-                .filter(|(_, s)| *s > 0.85)
-                .max_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(g, _)| g)
-        })
-        .cloned()
 }
 
 fn igdb_images(g: &Value, kind: ArtKind) -> Vec<ArtOption> {
@@ -999,13 +980,14 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn picks_sgdb_game() {
+    fn picks_the_hit_by_name() {
         let v = json!({"success": true, "data": [
             {"id": 1, "name": "Elden Ring Nightreign"},
             {"id": 2, "name": "ELDEN RING"}
         ]});
-        assert_eq!(pick_sgdb_game(&v, "Elden Ring"), Some(2));
-        assert_eq!(pick_sgdb_game(&v, "Completely Different"), None);
+        let pick = |name| pick_by_name(&v["data"], name).and_then(|g| g["id"].as_i64());
+        assert_eq!(pick("Elden Ring"), Some(2));
+        assert_eq!(pick("Completely Different"), None);
     }
 
     #[test]
@@ -1027,8 +1009,8 @@ mod tests {
             "involved_companies": [{"developer": false, "company": {"name": "Activision"}}, {"developer": true, "company": {"name": "Blizzard Entertainment"}}],
             "summary": "Hell is back."
         }]);
-        let g = pick_igdb_game(&v, "Diablo® IV").unwrap();
-        let m = igdb_metadata(&g);
+        let g = pick_by_name(&v, "Diablo® IV").unwrap();
+        let m = igdb_metadata(g);
         assert_eq!(m.release_year, Some(2023));
         assert_eq!(m.developer.as_deref(), Some("Blizzard Entertainment"));
         assert_eq!(
@@ -1036,10 +1018,10 @@ mod tests {
             Some("Role-playing (RPG), Hack and slash/Beat 'em up")
         );
         assert_eq!(
-            igdb_images(&g, ArtKind::Cover)[0].url,
+            igdb_images(g, ArtKind::Cover)[0].url,
             "https://images.igdb.com/igdb/image/upload/t_cover_big_2x/co69sm.jpg"
         );
-        assert_eq!(igdb_images(&g, ArtKind::Hero).len(), 1);
+        assert_eq!(igdb_images(g, ArtKind::Hero).len(), 1);
     }
 
     #[test]

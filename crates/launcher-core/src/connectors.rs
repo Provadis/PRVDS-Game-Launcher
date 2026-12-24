@@ -216,7 +216,7 @@ pub fn scan(platforms: &[Platform], folders: &[GameFolder]) -> Scan {
         out.extend(riot_games(&program_data().join("Riot Games")));
     }
     let uninstall = if want(Platform::Ea) || want(Platform::Battlenet) {
-        os::uninstall_entries()
+        uninstall_entries()
     } else {
         Vec::new()
     };
@@ -687,6 +687,8 @@ fn starts_from_own_folder(g: &Game) -> bool {
 }
 
 // ---- Windows registry -------------------------------------------------------
+
+pub(crate) use os::uninstall_entries;
 
 #[cfg(windows)]
 mod os {
