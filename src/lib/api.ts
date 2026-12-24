@@ -115,6 +115,8 @@ export const api = {
   restoreBackup: (name: string) => invoke<ShortcutDifferences>("restore_backup", { name }),
   /** Why the library could not be opened at the start, if so. */
   startupProblem: () => invoke<string | null>("startup_problem"),
+  /** Whether the import journal was damaged at the start. Answers only once. */
+  journalNotice: () => invoke<"restoredCopy" | "lost" | "unreadable" | null>("journal_notice"),
   /** Tries again, or starts an empty library and keeps the unreadable file. */
   reopenLibrary: (fresh: boolean) => invoke<void>("reopen_library", { fresh }),
   hideWindow: () => invoke<void>("hide_window"),

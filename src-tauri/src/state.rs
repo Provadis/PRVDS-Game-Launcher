@@ -5,10 +5,21 @@ use launcher_core::artwork::ArtClient;
 use launcher_core::backup::Backups;
 use launcher_core::bookmarks::LaunchGate;
 use launcher_core::covers::CoverStore;
-use launcher_core::importer::Importer;
+use launcher_core::importer::{Importer, JournalDamage};
 use launcher_core::library::Library;
 use launcher_core::playtime::Tracker;
+use launcher_core::scanner;
 use launcher_core::secrets::SecretStore;
+
+/// What the user should know about the import journal after the start.
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum JournalNotice {
+    RestoredCopy,
+    Lost,
+    /// It could not even be read, e.g. for lack of rights.
+    Unreadable,
+}
 
 pub struct AppState {
     pub lib: Mutex<Library>,
@@ -21,6 +32,8 @@ pub struct AppState {
     /// Why the library could not be opened. While set, `lib` is an empty
     /// stand-in and the interface only offers to restore a backup.
     pub problem: Mutex<Option<String>>,
+    /// Shown once, then cleared.
+    pub journal_notice: Mutex<Option<JournalNotice>>,
     pub data_dir: PathBuf,
 }
 
@@ -34,14 +47,7 @@ impl AppState {
         std::fs::create_dir_all(data_dir.join("covers"))?;
         crate::logs::init(data_dir.join("logs"), version);
         let importer = Importer::new(data_dir.join("Shortcuts"), data_dir.join("journal.json"))?;
-        let report = importer.recover()?;
-        if !report.completed.is_empty() || !report.rolled_back.is_empty() {
-            log::info!(
-                "Import-Journal repariert: {} abgeschlossen, {} zurückgenommen",
-                report.completed.len(),
-                report.rolled_back.len()
-            );
-        }
+        let journal_notice = recover_journal(&importer);
         let backups = Backups::new(data_dir.join("backups"));
         let (lib, problem) =
             match Library::open_backed_up(&data_dir.join("library.db"), Some(&backups)) {
@@ -57,7 +63,7 @@ impl AppState {
         let keys = secrets.load();
         crate::logs::hide_keys(&keys);
         let art = ArtClient::new(keys);
-        Ok(Self {
+        let state = Self {
             lib: Mutex::new(lib),
             importer,
             art,
@@ -66,8 +72,27 @@ impl AppState {
             launches: LaunchGate::default(),
             backups,
             problem: Mutex::new(problem),
+            journal_notice: Mutex::new(journal_notice),
             data_dir,
-        })
+        };
+        if state.problem.lock().unwrap().is_none() {
+            state.rebuild_journal(&state.lib.lock().unwrap());
+        }
+        Ok(state)
+    }
+
+    /// Makes up for journal entries that were lost. Only with the real
+    /// library: its games tell which entry a shortcut belongs to.
+    pub fn rebuild_journal(&self, lib: &Library) {
+        let desktop = scanner::desktop_dirs().into_iter().next();
+        let added = lib
+            .games()
+            .and_then(|games| self.importer.rebuild(&games, desktop.as_deref()));
+        match added {
+            Ok(0) => {}
+            Ok(n) => log::warn!("Import-Journal ergänzt: {n} Einträge"),
+            Err(e) => log::error!("Import-Journal konnte nicht ergänzt werden: {e}"),
+        }
     }
 
     pub fn library_path(&self) -> PathBuf {
@@ -87,5 +112,28 @@ impl AppState {
 
     pub fn backgrounds_dir(&self) -> PathBuf {
         self.data_dir.join("backgrounds")
+    }
+}
+
+/// A journal that can't be used must not keep the app from starting.
+fn recover_journal(importer: &Importer) -> Option<JournalNotice> {
+    match importer.recover() {
+        Ok(report) => {
+            if !report.completed.is_empty() || !report.rolled_back.is_empty() {
+                log::info!(
+                    "Import-Journal repariert: {} abgeschlossen, {} zurückgenommen",
+                    report.completed.len(),
+                    report.rolled_back.len()
+                );
+            }
+            report.damage.map(|d| match d {
+                JournalDamage::RestoredCopy => JournalNotice::RestoredCopy,
+                JournalDamage::Lost => JournalNotice::Lost,
+            })
+        }
+        Err(e) => {
+            log::error!("Import-Journal nicht lesbar: {e}");
+            Some(JournalNotice::Unreadable)
+        }
     }
 }
