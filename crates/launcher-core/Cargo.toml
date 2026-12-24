@@ -6,14 +6,14 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-lnk = "0.6"
+lnk = "0.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.44", features = ["bundled", "backup"] }
 log = "0.4"
-dirs = "6"
+dirs = "7"
 strsim = "0.11"
-sysinfo = { version = "0.37", default-features = false, features = ["system", "disk"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 percent-encoding = "2"
 base64 = "0.22"
@@ -23,7 +23,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
 keyring = { version = "3", features = ["windows-native"] }
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_System_Com",

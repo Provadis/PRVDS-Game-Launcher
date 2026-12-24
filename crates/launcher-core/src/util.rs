@@ -10,7 +10,7 @@ pub fn now() -> i64 {
 
 /// Name and version of the operating system, for the log.
 pub fn os_version() -> String {
-    sysinfo::System::long_os_version().unwrap_or_else(|| "Betriebssystem unbekannt".into())
+    sysinfo::System::long_os_version().unwrap_or_else(|_| "Betriebssystem unbekannt".into())
 }
 
 /// Normalises a game name for matching: lower case, trademark signs and
