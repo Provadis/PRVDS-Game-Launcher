@@ -143,13 +143,14 @@ impl Shortcuts<'_> {
         report
     }
 
-    /// Imports one shortcut. The flag says whether the original had to stay.
+    /// Imports one shortcut: for the launcher game it belongs to, or as a game
+    /// of its own. The flag says whether the original had to stay.
     pub fn import(&self, path: &Path, position: Option<IconPosition>) -> Result<(Game, bool)> {
         let candidate =
             scanner::inspect(path).ok_or_else(|| Error::Reason(msg!("Keine Verknüpfung")))?;
         let _pair = self.importer.pair_with_library();
         let entry = self.importer.move_in_at(path, position)?;
-        match self.lib().add_game(&new_game(candidate, &entry)) {
+        match take_in(&self.lib(), candidate, &entry) {
             Ok(game) => Ok((game, entry.original_kept)),
             Err(e) => {
                 // Keep desktop and library consistent: put the shortcut back.
@@ -332,24 +333,30 @@ impl Shortcuts<'_> {
         let entry = self.orphan_entry(&lib, journal_id)?;
         let candidate = scanner::inspect(Path::new(&entry.stored_path))
             .ok_or_else(|| Error::Reason(msg!("Keine Verknüpfung")))?;
-        let owner = lib.games()?.into_iter().find(|g| {
-            g.source == GameSource::Connector
-                && g.journal_id.is_none()
-                && shortcut_matches(&candidate, g)
-        });
-        match owner {
-            Some(g) => {
-                lib.set_desktop_shortcut(g.id, Some(&entry.id), Some(&entry.original_path))?;
-                lib.game(g.id)
-            }
-            None => lib.add_game(&new_game(candidate, &entry)),
-        }
+        take_in(&lib, candidate, &entry)
     }
 
     pub fn put_back_orphan(&self, journal_id: &str) -> Result<PutBack> {
         let _pair = self.importer.pair_with_library();
         self.orphan_entry(&self.lib(), journal_id)?;
         self.restore(journal_id)
+    }
+}
+
+/// Gives a shortcut in the library folder to the launcher game it starts. If
+/// there is none, it becomes a game of its own.
+fn take_in(lib: &Library, candidate: Candidate, entry: &JournalEntry) -> Result<Game> {
+    let owner = lib.games()?.into_iter().find(|g| {
+        g.source == GameSource::Connector
+            && g.journal_id.is_none()
+            && shortcut_matches(&candidate, g)
+    });
+    match owner {
+        Some(g) => {
+            lib.set_desktop_shortcut(g.id, Some(&entry.id), Some(&entry.original_path))?;
+            lib.game(g.id)
+        }
+        None => lib.add_game(&new_game(candidate, entry)),
     }
 }
 
@@ -478,6 +485,15 @@ mod tests {
             path
         }
 
+        fn launcher_game(&self, name: &str) -> Game {
+            let game = NewGame {
+                name: name.into(),
+                source: GameSource::Connector,
+                ..Default::default()
+            };
+            self.lib.lock().unwrap().add_game(&game).unwrap()
+        }
+
         fn names(&self) -> Vec<String> {
             let games = self.lib.lock().unwrap().games().unwrap();
             games.into_iter().map(|g| g.name).collect()
@@ -575,15 +591,41 @@ mod tests {
     fn adopts_a_shortcut_for_its_launcher_game() {
         let s = Setup::new();
         let entry = s.importer.move_in(&s.put("Hades II", 1145350)).unwrap();
-        let game = NewGame {
-            name: "Hades II".into(),
-            source: GameSource::Connector,
-            ..Default::default()
-        };
-        let id = s.lib.lock().unwrap().add_game(&game).unwrap().id;
+        let id = s.launcher_game("Hades II").id;
         let game = s.shortcuts().adopt(&entry.id).unwrap();
         assert_eq!((game.id, game.journal_id), (id, Some(entry.id)));
         assert_eq!(s.names().len(), 1);
+    }
+
+    #[test]
+    fn imports_a_shortcut_for_its_launcher_game() {
+        let s = Setup::new();
+        let id = s.launcher_game("Hades II").id;
+        let path = s.put("Hades II", 1145350);
+        let (game, _) = s.shortcuts().import(&path, None).unwrap();
+        assert_eq!(game.id, id);
+        assert!(game.journal_id.is_some() && !path.exists());
+        assert_eq!(s.names(), ["Hades II"]);
+
+        assert_eq!(s.shortcuts().put_back(id).unwrap().path, path);
+        assert!(path.exists());
+        assert_eq!(s.names(), ["Hades II"]);
+    }
+
+    /// Until 0.5.0-dev.64 the import added launcher games a second time.
+    #[test]
+    fn putting_all_back_removes_doubled_games() {
+        let s = Setup::new();
+        let path = s.put("Hades II", 1145350);
+        s.shortcuts().import(&path, None).unwrap();
+        let id = s.launcher_game("Hades II").id;
+        assert_eq!(s.names().len(), 2);
+        s.shortcuts().put_back_all(|_, _| ()).unwrap();
+        assert!(path.exists());
+        assert_eq!(s.names(), ["Hades II"]);
+
+        let (game, _) = s.shortcuts().import(&path, None).unwrap();
+        assert_eq!((game.id, s.names().len()), (id, 1));
     }
 
     #[test]
