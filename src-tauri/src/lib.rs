@@ -98,6 +98,7 @@ pub fn run() {
             backups::create_backup,
             backups::restore_backup,
             backups::startup_problem,
+            backups::journal_notice,
             backups::reopen_library,
             backups::get_prefs,
             backups::set_pref,

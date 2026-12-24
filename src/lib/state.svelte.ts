@@ -165,9 +165,15 @@ class AppState {
   }
 
   toast(text: string, kind: Toast["kind"] = "info", action?: Toast["action"]) {
+    const id = this.note(text, kind, action);
+    setTimeout(() => this.dismiss(id), action ? 9000 : 4500);
+  }
+
+  /** A toast that stays until it is closed. */
+  note(text: string, kind: Toast["kind"] = "info", action?: Toast["action"]) {
     const id = ++toastId;
     this.toasts.push({ id, text, kind, action });
-    setTimeout(() => this.dismiss(id), action ? 9000 : 4500);
+    return id;
   }
 
   dismiss(id: number) {

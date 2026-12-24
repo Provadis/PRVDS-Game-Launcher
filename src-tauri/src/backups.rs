@@ -13,7 +13,7 @@ use launcher_core::util::now;
 use tauri::{AppHandle, Manager, State};
 
 use crate::commands::{CmdResult, blocking, enrich_games, err};
-use crate::state::AppState;
+use crate::state::{AppState, JournalNotice};
 
 /// Makes the daily backup shortly after the start, and looks again every hour
 /// for when the app stays open for days.
@@ -82,6 +82,7 @@ pub async fn restore_backup(app: AppHandle, name: String) -> CmdResult<ShortcutD
         // Game ids may stand for other games now.
         *tracker = Tracker::new();
         tracker.resume(lib.open_sessions().map_err(err)?);
+        state.rebuild_journal(&lib);
         let without_art = lib.forget_missing_art().unwrap_or_default();
         let differences = shortcut_differences(
             &lib.games().map_err(err)?,
@@ -98,6 +99,12 @@ pub async fn restore_backup(app: AppHandle, name: String) -> CmdResult<ShortcutD
 #[tauri::command]
 pub fn startup_problem(state: State<AppState>) -> Option<String> {
     state.problem.lock().unwrap().clone()
+}
+
+/// Whether the import journal was damaged at the start. Answers only once.
+#[tauri::command]
+pub fn journal_notice(state: State<AppState>) -> Option<JournalNotice> {
+    state.journal_notice.lock().unwrap().take()
 }
 
 /// Tries to open the library again, or with `fresh` starts an empty one. The
@@ -117,6 +124,7 @@ pub async fn reopen_library(app: AppHandle, fresh: bool) -> CmdResult<()> {
         }
         *lib = Library::open_backed_up(&path, Some(&state.backups)).map_err(err)?;
         *problem = None;
+        state.rebuild_journal(&lib);
         let open = lib.open_sessions().map_err(err)?;
         state.tracker.lock().unwrap().resume(open);
         Ok(())

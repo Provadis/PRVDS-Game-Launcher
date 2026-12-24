@@ -9,16 +9,24 @@
 //!
 //! If the app dies between 3 and 5, [`Importer::recover`] finishes or rolls
 //! back the move on the next start. Undo copies the file back the same way.
+//!
+//! The previous journal is kept as `journal.json.bak`. If the journal can't be
+//! read, [`Importer::recover`] goes back to that copy, and [`Importer::rebuild`]
+//! adds what is missing from the library and the shortcuts folder.
 
+use std::collections::HashSet;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 
 use crate::desktop_icons::IconPosition;
 use crate::error::{Error, IoContext, Result};
-use crate::util::now;
+use crate::model::Game;
+use crate::util::{file_name_of, now};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -57,11 +65,26 @@ pub struct RecoveryReport {
     pub completed: Vec<String>,
     /// Pending moves that were rolled back (original still there).
     pub rolled_back: Vec<String>,
+    /// Set when the journal itself was damaged or gone.
+    pub damage: Option<JournalDamage>,
+}
+
+/// What was left of a journal that could not be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum JournalDamage {
+    /// The previous version could be used.
+    RestoredCopy,
+    /// Nothing; it starts empty and is rebuilt from the files.
+    Lost,
 }
 
 pub struct Importer {
     shortcuts_dir: PathBuf,
     journal_path: PathBuf,
+    /// Held for the whole of every operation: they all read the journal,
+    /// change it and write it back, and pick free file names.
+    lock: Mutex<()>,
 }
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -76,6 +99,7 @@ impl Importer {
         Ok(Self {
             shortcuts_dir,
             journal_path: journal_path.into(),
+            lock: Mutex::new(()),
         })
     }
 
@@ -83,26 +107,75 @@ impl Importer {
         &self.shortcuts_dir
     }
 
-    fn load(&self) -> Result<Journal> {
-        match fs::read(&self.journal_path) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Journal::default()),
-            Err(e) => Err(Error::Io {
-                path: self.journal_path.clone(),
-                source: e,
-            }),
-        }
+    fn lock(&self) -> MutexGuard<'_, ()> {
+        // The journal on disk is complete even if a holder panicked.
+        self.lock.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Writes the journal atomically (temp file + rename).
+    fn copy_path(&self) -> PathBuf {
+        self.journal_path.with_extension("json.bak")
+    }
+
+    fn load(&self) -> Result<Journal> {
+        Ok(read_journal(&self.journal_path)?.unwrap_or_default())
+    }
+
+    /// Writes the journal atomically (temp file + rename) and keeps the
+    /// version it replaces.
     fn save(&self, journal: &Journal) -> Result<()> {
         let tmp = self.journal_path.with_extension("json.tmp");
         if let Some(parent) = self.journal_path.parent() {
             fs::create_dir_all(parent).ctx(parent)?;
         }
-        fs::write(&tmp, serde_json::to_vec_pretty(journal)?).ctx(&tmp)?;
+        write_synced(&tmp, &serde_json::to_vec_pretty(journal)?).ctx(&tmp)?;
+        if self.journal_path.exists() {
+            let copy = self.copy_path();
+            fs::copy(&self.journal_path, &copy).ctx(&copy)?;
+        }
         fs::rename(&tmp, &self.journal_path).ctx(&self.journal_path)?;
         Ok(())
+    }
+
+    /// Makes sure there is a readable journal. A damaged one is kept under
+    /// another name.
+    fn repair(&self) -> Result<Option<JournalDamage>> {
+        match read_journal(&self.journal_path) {
+            Ok(Some(_)) => return Ok(None),
+            Ok(None) => {
+                // Normal before the first import.
+                if !self.copy_path().exists() && self.stored_files().is_empty() {
+                    return Ok(None);
+                }
+                log::error!("Import-Journal fehlt");
+            }
+            Err(Error::Json(e)) => {
+                log::error!("Import-Journal beschädigt: {e}");
+                let name = format!("broken-{}.json", now());
+                let aside = self.journal_path.with_extension(name);
+                fs::rename(&self.journal_path, &aside).ctx(&self.journal_path)?;
+            }
+            Err(e) => return Err(e),
+        }
+        let (journal, damage) = match read_journal(&self.copy_path()) {
+            Ok(Some(copy)) => (copy, JournalDamage::RestoredCopy),
+            _ => (Journal::default(), JournalDamage::Lost),
+        };
+        self.save(&journal)?;
+        Ok(Some(damage))
+    }
+
+    /// Shortcuts in the library folder.
+    fn stored_files(&self) -> Vec<PathBuf> {
+        let Ok(entries) = fs::read_dir(&self.shortcuts_dir) else {
+            return Vec::new();
+        };
+        let mut files: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file() && is_shortcut(p))
+            .collect();
+        files.sort();
+        files
     }
 
     fn update_state(&self, id: &str, state: EntryState) -> Result<JournalEntry> {
@@ -119,10 +192,16 @@ impl Importer {
     }
 
     pub fn entries(&self) -> Result<Vec<JournalEntry>> {
+        let _lock = self.lock();
         Ok(self.load()?.entries)
     }
 
     pub fn entry(&self, id: &str) -> Result<JournalEntry> {
+        let _lock = self.lock();
+        self.find(id)
+    }
+
+    fn find(&self, id: &str) -> Result<JournalEntry> {
         self.load()?
             .entries
             .into_iter()
@@ -142,6 +221,7 @@ impl Importer {
         src: &Path,
         desktop_position: Option<IconPosition>,
     ) -> Result<JournalEntry> {
+        let _lock = self.lock();
         let file_name = src
             .file_name()
             .ok_or_else(|| Error::Other(format!("Ungültiger Pfad: {}", src.display())))?;
@@ -195,7 +275,8 @@ impl Importer {
     /// Moves a shortcut back to where it came from. If a file with the same
     /// name exists there, a numbered name is used. Returns the restored path.
     pub fn restore(&self, id: &str) -> Result<PathBuf> {
-        let entry = self.entry(id)?;
+        let _lock = self.lock();
+        let entry = self.find(id)?;
         if entry.state == EntryState::Restored {
             return Ok(PathBuf::from(entry.original_path));
         }
@@ -226,10 +307,14 @@ impl Importer {
         Ok(dest)
     }
 
-    /// Repairs entries left `pending` by a crash.
+    /// Repairs a damaged journal and entries left `pending` by a crash.
     pub fn recover(&self) -> Result<RecoveryReport> {
+        let _lock = self.lock();
+        let mut report = RecoveryReport {
+            damage: self.repair()?,
+            ..Default::default()
+        };
         let mut journal = self.load()?;
-        let mut report = RecoveryReport::default();
         let mut changed = false;
         journal.entries.retain_mut(|e| {
             if e.state != EntryState::Pending {
@@ -256,6 +341,104 @@ impl Importer {
         }
         Ok(report)
     }
+
+    /// Adds entries for stored shortcuts the journal does not know, so they
+    /// can be put back: with what the library knows about them, or else with
+    /// `desktop` as the place they came from. Returns how many it added.
+    pub fn rebuild(&self, games: &[Game], desktop: Option<&Path>) -> Result<usize> {
+        let _lock = self.lock();
+        let mut journal = self.load()?;
+        let known: HashSet<String> = journal
+            .entries
+            .iter()
+            .filter(|e| e.state != EntryState::Restored)
+            .map(|e| path_key(&e.stored_path))
+            .collect();
+        let ids: HashSet<String> = journal.entries.iter().map(|e| e.id.clone()).collect();
+        let mut lost: Vec<&Game> = games
+            .iter()
+            .filter(|g| g.journal_id.as_ref().is_some_and(|id| !ids.contains(id)))
+            .collect();
+        let mut added = 0;
+        for file in self.stored_files() {
+            let path = file.to_string_lossy().into_owned();
+            if known.contains(&path_key(&path)) {
+                continue;
+            }
+            // Launcher games only remember where their shortcut came from.
+            let name = file_name_of(&path);
+            let owner = lost
+                .iter()
+                .position(|g| path_key(&g.shortcut_path) == path_key(&path))
+                .or_else(|| {
+                    lost.iter().position(|g| {
+                        let from = g.original_path.as_deref().map(file_name_of);
+                        g.shortcut_path.is_empty()
+                            && from.is_some_and(|f| f.eq_ignore_ascii_case(name))
+                    })
+                })
+                .map(|i| lost.remove(i));
+            let from_desktop = || desktop.map(|d| d.join(name).to_string_lossy().into_owned());
+            let Some(original_path) = owner
+                .and_then(|g| g.original_path.clone())
+                .or_else(from_desktop)
+            else {
+                continue;
+            };
+            let original = Path::new(&original_path);
+            let same = original.exists() && same_content(original, &file);
+            if owner.is_none() && same {
+                // A copy left by a crash before the original was deleted.
+                continue;
+            }
+            journal.entries.push(JournalEntry {
+                id: owner
+                    .and_then(|g| g.journal_id.clone())
+                    .unwrap_or_else(new_id),
+                original_path,
+                stored_path: path,
+                moved_at: now(),
+                state: EntryState::Moved,
+                desktop_position: None,
+                original_kept: same,
+            });
+            added += 1;
+        }
+        if added > 0 {
+            self.save(&journal)?;
+        }
+        Ok(added)
+    }
+}
+
+/// `None` if there is no such file.
+fn read_journal(path: &Path) -> Result<Option<Journal>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).ctx(path),
+    }
+}
+
+/// Writes a file and waits until it is on the disk.
+fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = fs::File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+fn is_shortcut(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ["lnk", "url", "exe"].contains(&e.to_ascii_lowercase().as_str()))
+}
+
+fn path_key(path: &str) -> String {
+    path.replace('/', "\\").to_lowercase()
+}
+
+fn same_content(a: &Path, b: &Path) -> bool {
+    matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 fn new_id() -> String {
@@ -290,7 +473,14 @@ pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
 
 fn copy_verified(src: &Path, dest: &Path) -> Result<()> {
     let original = fs::read(src).ctx(src)?;
-    fs::write(dest, &original).ctx(dest)?;
+    // Fails if the name was taken meanwhile, instead of overwriting the file.
+    let mut file = fs::File::create_new(dest).ctx(dest)?;
+    let written = file.write_all(&original).and_then(|_| file.sync_all());
+    drop(file);
+    if let Err(e) = written {
+        let _ = fs::remove_file(dest);
+        return Err(e).ctx(dest);
+    }
     let copy = fs::read(dest).ctx(dest)?;
     if copy != original {
         let _ = fs::remove_file(dest);
@@ -465,5 +655,129 @@ mod tests {
         let (_tmp, desktop, imp) = setup();
         assert!(imp.move_in(&desktop.join("nope.lnk")).is_err());
         assert!(imp.entries().unwrap().is_empty());
+    }
+
+    fn put(dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        fs::write(&path, name).unwrap();
+        path
+    }
+
+    #[test]
+    fn parallel_changes_lose_nothing() {
+        let (_tmp, desktop, imp) = setup();
+        // The same names twice, so the threads also compete for free names.
+        let dirs = ["a", "b"].map(|d| desktop.join(d));
+        for d in &dirs {
+            fs::create_dir(d).unwrap();
+            (0..40).for_each(|i| drop(put(d, &format!("{i}.url"))));
+        }
+        std::thread::scope(|s| {
+            for d in &dirs {
+                let imp = &imp;
+                s.spawn(move || {
+                    for i in 0..40 {
+                        let e = imp.move_in(&d.join(format!("{i}.url"))).unwrap();
+                        if i % 4 == 0 {
+                            imp.restore(&e.id).unwrap();
+                        }
+                    }
+                });
+            }
+        });
+        let entries = imp.entries().unwrap();
+        assert_eq!(entries.len(), 80);
+        let moved: Vec<_> = entries
+            .iter()
+            .filter(|e| e.state == EntryState::Moved)
+            .collect();
+        assert_eq!(moved.len(), 60);
+        assert!(moved.iter().all(|e| Path::new(&e.stored_path).exists()));
+        assert_eq!(imp.stored_files().len(), 60);
+    }
+
+    #[test]
+    fn a_damaged_journal_falls_back_to_the_copy() {
+        for garbage in [&b""[..], b"{\"entries\": [{\"id\"", &[0; 64]] {
+            let (tmp, desktop, imp) = setup();
+            let e = imp.move_in(&put(&desktop, "A.url")).unwrap();
+            fs::write(&imp.journal_path, garbage).unwrap();
+
+            let report = imp.recover().unwrap();
+            assert_eq!(report.damage, Some(JournalDamage::RestoredCopy));
+            // The copy is from just before the move was finished.
+            assert_eq!(report.completed, vec![e.id.clone()]);
+            assert_eq!(imp.entry(&e.id).unwrap().state, EntryState::Moved);
+            assert_eq!(imp.recover().unwrap(), RecoveryReport::default());
+            let kept = fs::read_dir(tmp.path().join("lib"))
+                .unwrap()
+                .flatten()
+                .find(|f| f.file_name().to_string_lossy().contains("broken"))
+                .unwrap();
+            assert_eq!(fs::read(kept.path()).unwrap(), garbage);
+        }
+    }
+
+    #[test]
+    fn a_missing_journal_is_only_damage_if_there_was_one() {
+        let (_tmp, desktop, imp) = setup();
+        assert_eq!(imp.recover().unwrap().damage, None);
+        imp.move_in(&put(&desktop, "A.url")).unwrap();
+        fs::remove_file(&imp.journal_path).unwrap();
+        let damage = imp.recover().unwrap().damage;
+        assert_eq!(damage, Some(JournalDamage::RestoredCopy));
+    }
+
+    #[test]
+    fn rebuilds_a_lost_journal() {
+        use crate::library::Library;
+        use crate::model::{GameSource, NewGame};
+        let (_tmp, desktop, imp) = setup();
+        let lib = Library::open_in_memory().unwrap();
+        let game = imp.move_in(&put(&desktop, "Desktop.url")).unwrap();
+        let tidied = imp.move_in(&put(&desktop, "Launcher.url")).unwrap();
+        imp.move_in(&put(&desktop, "Orphan.url")).unwrap();
+        // The app died before this original was deleted.
+        fs::copy(
+            put(&desktop, "Copy.url"),
+            imp.shortcuts_dir().join("Copy.url"),
+        )
+        .unwrap();
+        lib.add_game(&NewGame {
+            name: "Desktop".into(),
+            shortcut_path: game.stored_path.clone(),
+            original_path: Some(game.original_path.clone()),
+            journal_id: Some(game.id.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+        let g = lib
+            .add_game(&NewGame {
+                name: "Launcher".into(),
+                source: GameSource::Connector,
+                ..Default::default()
+            })
+            .unwrap();
+        lib.set_desktop_shortcut(g.id, Some(&tidied.id), Some(&tidied.original_path))
+            .unwrap();
+        fs::write(&imp.journal_path, b"").unwrap();
+        fs::write(imp.copy_path(), b"").unwrap();
+        assert_eq!(imp.recover().unwrap().damage, Some(JournalDamage::Lost));
+
+        let games = lib.games().unwrap();
+        assert_eq!(imp.rebuild(&games, Some(&desktop)).unwrap(), 3);
+        assert_eq!(imp.rebuild(&games, Some(&desktop)).unwrap(), 0);
+        for e in imp.entries().unwrap() {
+            imp.restore(&e.id).unwrap();
+        }
+        assert_eq!(
+            imp.entry(&game.id).unwrap().original_path,
+            game.original_path
+        );
+        assert!(imp.entry(&tidied.id).is_ok());
+        for name in ["Desktop.url", "Launcher.url", "Orphan.url"] {
+            assert!(desktop.join(name).exists(), "{name}");
+        }
+        assert!(!desktop.join("Copy (2).url").exists());
     }
 }

@@ -45,12 +45,30 @@
       await app.load();
       ready = true;
       openHome();
+      await checkJournal();
     } catch (e) {
       app.error(e);
     }
     setTimeout(checkOnStart, 3000);
     stopArt = watchArt();
     await syncOnStart();
+  }
+
+  /** Says what happened if the import journal was damaged. */
+  async function checkJournal() {
+    const notice = await api.journalNotice();
+    if (notice === "restoredCopy")
+      app.note(t("Das Import-Protokoll war beschädigt und wurde aus der letzten Kopie wiederhergestellt. Deine Verknüpfungen sind noch da."));
+    else if (notice === "lost")
+      app.note(
+        t("Das Import-Protokoll war beschädigt und wurde aus der Bibliothek neu aufgebaut. Gemerkte Icon-Positionen sind verloren, deine Verknüpfungen sind noch da."),
+        "error",
+      );
+    else if (notice === "unreadable")
+      app.note(
+        t("Das Import-Protokoll lässt sich nicht lesen. Importieren und Zurücklegen funktionieren deshalb gerade nicht. Einzelheiten stehen im Log."),
+        "error",
+      );
   }
 
   onMount(() => {

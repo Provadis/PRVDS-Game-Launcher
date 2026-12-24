@@ -657,4 +657,11 @@ export const en: Record<string, string> = {
     "Games start through their launcher, those from your own folders directly.",
   "Startet mit": "Starts with",
   "Andere Exe wählen": "Pick another exe",
+  // Import journal
+  "Das Import-Protokoll war beschädigt und wurde aus der letzten Kopie wiederhergestellt. Deine Verknüpfungen sind noch da.":
+    "The import log was damaged and has been restored from its last copy. Your shortcuts are still there.",
+  "Das Import-Protokoll war beschädigt und wurde aus der Bibliothek neu aufgebaut. Gemerkte Icon-Positionen sind verloren, deine Verknüpfungen sind noch da.":
+    "The import log was damaged and has been rebuilt from the library. Remembered icon positions are lost, your shortcuts are still there.",
+  "Das Import-Protokoll lässt sich nicht lesen. Importieren und Zurücklegen funktionieren deshalb gerade nicht. Einzelheiten stehen im Log.":
+    "The import log can't be read, so importing and putting shortcuts back won't work right now. Details are in the log file.",
 };
