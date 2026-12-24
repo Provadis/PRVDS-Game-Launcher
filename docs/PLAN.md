@@ -1,5 +1,8 @@
 # PRVDS Game Launcher – Plan v1
 
+> **Historisch:** Der Plan für die erste Version. Er beschreibt den Stand vor dem Bau und wird nicht mehr gepflegt. Aufbau und
+> Funktionen von heute stehen im [README](../README.md).
+
 Ein Game Launcher für Windows 10/11, geschrieben in Rust mit Tauri v2. Ziel: den überfüllten Desktop aufräumen, ohne die Spiele-Verknüpfungen zu verlieren, und alle Spiele in einem schönen „Game Space“ mit Covern zu verwalten.
 
 ## Entscheidungen

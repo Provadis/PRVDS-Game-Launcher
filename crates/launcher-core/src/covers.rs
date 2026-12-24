@@ -5,9 +5,11 @@
 //! images a game had before stay available (up to
 //! [`KEEP_PREVIOUS`](crate::library::KEEP_PREVIOUS) of each kind).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
 
 use crate::artwork::{
     ArtClient, ArtKind, ArtOption, Fetched, fit_image, image_extension, is_service_image,
@@ -15,7 +17,7 @@ use crate::artwork::{
 };
 use crate::error::{Error, IoContext, Result};
 use crate::library::Library;
-use crate::model::{ArtOrigin, ArtVersion, Game};
+use crate::model::{ArtOrigin, ArtVersion, Game, GamePatch};
 
 /// Source of images the user brought along. Everything else is the name of
 /// the service the image came from.
@@ -24,6 +26,18 @@ pub const OWN_IMAGE: &str = "own";
 pub struct CoverStore<'a> {
     pub lib: &'a Mutex<Library>,
     pub dir: PathBuf,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtHistory {
+    pub current: Option<ArtVersion>,
+    /// Last replaced first.
+    pub previous: Vec<ArtVersion>,
+}
+
+fn log_failure(game: &Game, e: &Error) {
+    log::warn!("Cover von {} nicht geladen: {e}", game.name);
 }
 
 /// An image to store for a game.
@@ -76,6 +90,20 @@ impl CoverStore<'_> {
         self.store(id, kind, image, None)
     }
 
+    /// The image a game has and the ones it had before.
+    pub fn history(&self, id: i64, kind: ArtKind) -> Result<ArtHistory> {
+        let versions = self.lib.lock().unwrap().art_versions(id, kind)?;
+        let (current, previous): (Vec<_>, Vec<_>) =
+            versions.into_iter().partition(|v| v.replaced_at.is_none());
+        Ok(ArtHistory {
+            current: current.into_iter().next(),
+            previous: previous
+                .into_iter()
+                .filter(|v| Path::new(&v.path).is_file())
+                .collect(),
+        })
+    }
+
     /// Goes back to an earlier image, which then counts as picked by the user.
     pub fn restore(&self, id: i64, art_id: i64) -> Result<Game> {
         let lib = self.lib.lock().unwrap();
@@ -93,6 +121,61 @@ impl CoverStore<'_> {
             Some(o) => self.fetch_and_store(art, game, kind, &o, None),
             None => self.lib.lock().unwrap().game(game.id),
         }
+    }
+
+    /// Like [`Self::reload`] for cover and hero image. One that can't be loaded
+    /// stays as it is and does not stop the other.
+    pub fn reload_all(&self, art: &ArtClient, id: i64) -> Result<Game> {
+        let mut game = self.lib.lock().unwrap().game(id)?;
+        for kind in [ArtKind::Cover, ArtKind::Hero] {
+            match self.reload(art, &game, kind) {
+                Ok(updated) => game = updated,
+                Err(e) => log_failure(&game, &e),
+            }
+        }
+        Ok(game)
+    }
+
+    /// Loads the images a game lacks, and its metadata.
+    pub fn complete(&self, art: &ArtClient, id: i64) -> Result<Game> {
+        let game = self.lib.lock().unwrap().game(id)?;
+        for (kind, path) in [
+            (ArtKind::Cover, &game.cover_path),
+            (ArtKind::Hero, &game.hero_path),
+        ] {
+            if path.is_none()
+                && let Err(e) = self.check(art, &game, kind)
+            {
+                log_failure(&game, &e);
+            }
+        }
+        let found = art.metadata(&game).unwrap_or_default();
+        let patch = GamePatch {
+            genre: found.genre.map(Some),
+            release_year: found.release_year.map(Some),
+            developer: found.developer.map(Some),
+            summary: found.summary.map(Some),
+            ..Default::default()
+        };
+        self.lib.lock().unwrap().update_game(id, &patch)
+    }
+
+    /// Runs [`Self::check`] for the given images. Returns the game if one of
+    /// them changed.
+    pub fn check_game(&self, art: &ArtClient, id: i64, kinds: &[ArtKind]) -> Option<Game> {
+        let mut changed = None;
+        for &kind in kinds {
+            let game = self.lib.lock().unwrap().game(id).ok()?;
+            match self.check(art, &game, kind) {
+                Ok(new) => {
+                    if (&new.cover_path, &new.hero_path) != (&game.cover_path, &game.hero_path) {
+                        changed = Some(new);
+                    }
+                }
+                Err(e) => log_failure(&game, &e),
+            }
+        }
+        changed
     }
 
     /// Background check: loads a missing image, or replaces the current one
@@ -246,7 +329,6 @@ mod tests {
     use super::*;
     use crate::library::KEEP_PREVIOUS;
     use crate::model::NewGame;
-    use std::path::Path;
 
     fn picture(shade: u8) -> Vec<u8> {
         let img = image::RgbImage::from_fn(60, 90, |x, _| {
@@ -316,7 +398,9 @@ mod tests {
         assert_eq!(files(dir.path()), 2);
 
         // An earlier file that is gone can't be restored.
+        assert_eq!(store.history(id, COVER).unwrap().previous.len(), 1);
         std::fs::remove_file(&versions[0].path).unwrap();
+        assert_eq!(store.history(id, COVER).unwrap().previous.len(), 0);
         assert!(store.restore(id, versions[0].id).is_err());
         // Nor can one of another game.
         assert!(store.restore(id + 1, versions[1].id).is_err());

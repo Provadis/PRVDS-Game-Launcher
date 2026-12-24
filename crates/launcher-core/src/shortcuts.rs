@@ -57,6 +57,16 @@ pub struct Failure {
     pub error: String,
 }
 
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportReport {
+    pub imported: Vec<Game>,
+    pub failed: Vec<Failure>,
+    /// Names of games whose shortcut had to stay on the desktop (no rights
+    /// to delete it there, typically the public desktop).
+    pub kept_on_desktop: Vec<String>,
+}
+
 pub struct Shortcuts<'a> {
     pub importer: &'a Importer,
     pub covers: CoverStore<'a>,
@@ -83,6 +93,53 @@ impl Shortcuts<'_> {
             .filter(|c| !c.title.to_lowercase().contains("prvds game launcher"))
             .filter(|c| !kept.contains(&c.path.to_lowercase()))
             .collect()
+    }
+
+    /// Imports shortcuts from the desktop. `progress` hears how many of how
+    /// many are done.
+    pub fn import_all(
+        &self,
+        paths: Vec<String>,
+        progress: impl FnMut(usize, usize),
+    ) -> ImportReport {
+        self.import_found(&self.on_desktop(), paths, progress)
+    }
+
+    fn import_found(
+        &self,
+        found: &[Candidate],
+        paths: Vec<String>,
+        mut progress: impl FnMut(usize, usize),
+    ) -> ImportReport {
+        let mut report = ImportReport::default();
+        // Remember where the icons sat, so "back to desktop" can put them there again.
+        let positions = desktop_icons::read_positions();
+        let total = paths.len();
+        for (done, path) in paths.into_iter().enumerate() {
+            progress(done, total);
+            let file = Path::new(&path);
+            let position = positions.get(&desktop_icons::key(file)).copied();
+            let imported = if found.iter().any(|c| c.path == path) {
+                self.import(file, position)
+            } else {
+                Err(Error::Other("Nicht mehr auf dem Desktop".into()))
+            };
+            match imported {
+                Ok((game, kept)) => {
+                    if kept {
+                        report.kept_on_desktop.push(game.name.clone());
+                    }
+                    report.imported.push(game);
+                }
+                Err(e) => {
+                    log::error!("Import fehlgeschlagen: {path}: {e}");
+                    let error = e.to_string();
+                    report.failed.push(Failure { path, error });
+                }
+            }
+        }
+        log::info!("Vom Desktop importiert: {} Spiele", report.imported.len());
+        report
     }
 
     /// Imports one shortcut. The flag says whether the original had to stay.
@@ -470,6 +527,23 @@ mod tests {
 
         s.shortcuts().put_back_orphan(&s.only_orphan().id).unwrap();
         assert!(new.exists() && !old.exists());
+    }
+
+    #[test]
+    fn imports_only_what_is_on_the_desktop() {
+        let s = Setup::new();
+        let here = s.put("Valheim", 892970);
+        let elsewhere = s.tmp.path().join("other.url");
+        fs::copy(&here, &elsewhere).unwrap();
+        let found = scanner::scan_dirs(&[here.parent().unwrap().into()]);
+        let paths = [&here, &elsewhere].map(|p| p.to_string_lossy().into_owned());
+        let mut seen = Vec::new();
+        let progress = |done, total| seen.push((done, total));
+        let report = s.shortcuts().import_found(&found, paths.to_vec(), progress);
+        assert_eq!((report.imported.len(), report.failed.len()), (1, 1));
+        assert_eq!(seen, [(0, 2), (1, 2)]);
+        assert!(!here.exists() && elsewhere.exists());
+        assert_eq!(s.names(), ["Valheim"]);
     }
 
     #[test]

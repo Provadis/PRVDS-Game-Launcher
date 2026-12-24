@@ -49,18 +49,6 @@ impl Platform {
             _ => Platform::Other,
         }
     }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Platform::Steam => "Steam",
-            Platform::Epic => "Epic",
-            Platform::Ubisoft => "Ubisoft",
-            Platform::Ea => "EA",
-            Platform::Battlenet => "Battle.net",
-            Platform::Riot => "Riot",
-            Platform::Other => "Sonstige",
-        }
-    }
 }
 
 /// How far the user is with a game.

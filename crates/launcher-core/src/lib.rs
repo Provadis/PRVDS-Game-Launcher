@@ -17,6 +17,8 @@ pub mod epic;
 pub mod error;
 pub mod folders;
 pub mod importer;
+pub mod launch;
+pub mod launchers;
 pub mod library;
 pub mod locate;
 pub mod logfile;

@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
+use crate::model::Game;
 use crate::scanner::launcher_exe_platform;
 use crate::util::{file_name_of, path_starts_with};
 
@@ -48,6 +49,13 @@ pub struct Matcher {
 }
 
 impl Matcher {
+    pub fn of(game: &Game) -> Self {
+        Self {
+            install_dir: game.install_dir.clone(),
+            exe_name: game.process_exe.clone(),
+        }
+    }
+
     pub fn is_usable(&self) -> bool {
         self.install_dir.is_some() || self.exe_name.is_some()
     }

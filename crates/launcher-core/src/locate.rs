@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::connectors::InstalledGame;
+use crate::connectors::{InstalledGame, uninstall_entries};
 use crate::epic::{self, EpicPaths};
 use crate::model::Platform;
 use crate::scanner::launcher_exe_platform;
@@ -197,56 +197,15 @@ fn ubisoft_install_dir(_id: &str) -> Option<PathBuf> {
 }
 
 /// Searches the "Programs and Features" registry entries for a matching name.
-#[cfg(windows)]
 fn uninstall_lookup(name: &str) -> Option<PathBuf> {
-    use winreg::RegKey;
-    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     let wanted = normalize_name(name);
     if wanted.is_empty() {
         return None;
     }
-    let roots = [
-        (
-            HKEY_LOCAL_MACHINE,
-            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-        ),
-        (
-            HKEY_LOCAL_MACHINE,
-            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-        ),
-        (
-            HKEY_CURRENT_USER,
-            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-        ),
-    ];
-    for (hive, path) in roots {
-        let Ok(key) = RegKey::predef(hive).open_subkey(path) else {
-            continue;
-        };
-        for sub in key.enum_keys().flatten() {
-            let Ok(app) = key.open_subkey(&sub) else {
-                continue;
-            };
-            let Ok(display) = app.get_value::<String, _>("DisplayName") else {
-                continue;
-            };
-            if normalize_name(&display) != wanted {
-                continue;
-            }
-            if let Ok(loc) = app.get_value::<String, _>("InstallLocation") {
-                let loc = loc.trim().trim_matches('"').to_string();
-                if !loc.is_empty() {
-                    return Some(PathBuf::from(loc));
-                }
-            }
-        }
-    }
-    None
-}
-
-#[cfg(not(windows))]
-fn uninstall_lookup(_name: &str) -> Option<PathBuf> {
-    None
+    uninstall_entries()
+        .into_iter()
+        .find(|e| normalize_name(&e.name) == wanted)
+        .map(|e| PathBuf::from(e.install_location))
 }
 
 #[cfg(test)]
