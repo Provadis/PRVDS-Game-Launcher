@@ -208,7 +208,18 @@ pub struct NewGame {
     pub process_exe: Option<String>,
 }
 
-/// Fields the user (or the metadata fetcher) can change. `None` means "keep".
+/// For fields that can be emptied: `null` is `Some(None)`, unlike a field that
+/// is not there at all.
+fn given<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(d).map(Some)
+}
+
+/// Fields the user (or the metadata fetcher) can change. `None` means "keep",
+/// `Some(None)` empties the field.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GamePatch {
@@ -220,11 +231,17 @@ pub struct GamePatch {
     pub launch_exe: Option<String>,
     pub favorite: Option<bool>,
     pub hidden: Option<bool>,
+    #[serde(default, deserialize_with = "given")]
     pub install_dir: Option<Option<String>>,
+    #[serde(default, deserialize_with = "given")]
     pub process_exe: Option<Option<String>>,
+    #[serde(default, deserialize_with = "given")]
     pub genre: Option<Option<String>>,
+    #[serde(default, deserialize_with = "given")]
     pub release_year: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "given")]
     pub developer: Option<Option<String>>,
+    #[serde(default, deserialize_with = "given")]
     pub summary: Option<Option<String>>,
     pub launch_with_bookmarks: Option<bool>,
     pub status: Option<Status>,
@@ -273,4 +290,43 @@ pub struct Session {
     pub started_at: i64,
     pub ended_at: i64,
     pub duration_secs: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_patch_tells_null_from_missing() {
+        let patch = |json| serde_json::from_str::<GamePatch>(json).unwrap();
+        assert_eq!(patch("{}").install_dir, None);
+        let p = patch(r#"{"installDir":null,"processExe":"a.exe","releaseYear":null}"#);
+        assert_eq!(p.install_dir, Some(None));
+        assert_eq!(p.process_exe, Some(Some("a.exe".into())));
+        assert_eq!(p.release_year, Some(None));
+        assert_eq!(p.genre, None);
+    }
+
+    #[test]
+    fn emptied_fields_stay_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("library.db");
+        let lib = crate::library::Library::open(&db).unwrap();
+        let new = NewGame {
+            name: "Hades II".into(),
+            install_dir: Some("C:/Hades".into()),
+            process_exe: Some("hades.exe".into()),
+            ..Default::default()
+        };
+        let id = lib.add_game(&new).unwrap().id;
+        let json = r#"{"installDir":null,"processExe":null}"#;
+        lib.update_game(id, &serde_json::from_str(json).unwrap())
+            .unwrap();
+        drop(lib);
+        let g = crate::library::Library::open(&db)
+            .unwrap()
+            .game(id)
+            .unwrap();
+        assert_eq!((g.install_dir, g.process_exe), (None, None));
+    }
 }

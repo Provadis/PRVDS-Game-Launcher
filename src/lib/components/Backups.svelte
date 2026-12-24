@@ -5,7 +5,7 @@
   import { reloadLang, t } from "$lib/i18n.svelte";
   import { loadPrefs } from "$lib/prefs";
   import { app } from "$lib/state.svelte";
-  import type { BackupInfo, ShortcutDifferences } from "$lib/types";
+  import type { BackupInfo } from "$lib/types";
   import BackupList from "./BackupList.svelte";
   import Icon from "./Icon.svelte";
 
@@ -14,7 +14,8 @@
   let backups = $state<BackupInfo[]>([]);
   let saving = $state(false);
   let restoring = $state(false);
-  let differences = $state<ShortcutDifferences | null>(null);
+  /** Games whose shortcut was put back since the restored backup. */
+  let missing = $state<string[]>([]);
 
   async function load() {
     try {
@@ -43,7 +44,8 @@
     restoring = true;
     try {
       const d = await api.restoreBackup(b.name);
-      differences = d.missing.length || d.unused.length ? d : null;
+      missing = d.missing;
+      app.orphans = d.unused;
       await loadPrefs();
       reloadLang();
       app.loadLayout();
@@ -70,16 +72,11 @@
     {t("Sichert Spiele, Boards, Sammlungen, Tags, Bookmarks, Spielzeiten und Einstellungen automatisch: einmal am Tag, wenn sich etwas geändert hat, und vor Updates, die die Datenbank umbauen. Cover und eigene Hintergründe sind nicht dabei.")}
     {t("Die Sicherungen liegen auf demselben Laufwerk wie die Bibliothek und schützen deshalb nicht vor einem Defekt des Laufwerks.")}
   </p>
-  {#if differences}
+  {#if missing.length}
     <div class="note" role="status">
       <strong>{t("Seit der Sicherung wurden Verknüpfungen verschoben")}</strong>
-      {#if differences.missing.length}
-        <p>{t("Diese Spiele stehen in der Bibliothek, ihre Verknüpfung liegt aber nicht mehr im App-Ordner:")} {differences.missing.join(", ")}</p>
-      {/if}
-      {#if differences.unused.length}
-        <p>{t("Diese Verknüpfungen liegen im App-Ordner, gehören aber zu keinem Spiel in der Bibliothek:")} {differences.unused.join(", ")}</p>
-      {/if}
-      <button class="btn" onclick={() => (differences = null)}>{t("Verstanden")}</button>
+      <p>{t("Diese Spiele stehen in der Bibliothek, ihre Verknüpfung liegt aber nicht mehr im App-Ordner:")} {missing.join(", ")}</p>
+      <button class="btn" onclick={() => (missing = [])}>{t("Verstanden")}</button>
     </div>
   {/if}
   {#if backups.length}

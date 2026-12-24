@@ -1,6 +1,6 @@
 import { api } from "./api";
 import { logError } from "./log";
-import { emptyQuery, type Board, type Collection, type Game, type GameQuery, type LaunchProgress, type Layout, type SavedView } from "./types";
+import { emptyQuery, type Board, type Collection, type Game, type GameQuery, type LaunchProgress, type Layout, type Orphan, type SavedView } from "./types";
 import { readPref } from "./prefs";
 import { gamesOf, withGames } from "./tiles";
 import { t } from "./i18n.svelte";
@@ -46,6 +46,8 @@ class AppState {
   visibleIds = $state<number[]>([]);
   loaded = $state(false);
   toasts = $state<Toast[]>([]);
+  /** Shortcuts without a game that wait for a decision. */
+  orphans = $state<Orphan[]>([]);
   /** Quick launch search (Ctrl+K). */
   quickOpen = $state(false);
   /** Bookmarks are opening (`startsAt` null) or the game is about to start. */
@@ -101,9 +103,9 @@ class AppState {
   }
 
   upsert(game: Game) {
-    const i = this.games.findIndex((g) => g.id === game.id);
-    if (i >= 0) this.games[i] = game;
-    else this.games.push(game);
+    // A new list, or what depends on the whole list (the query) would not notice.
+    if (this.byId.has(game.id)) this.upsertAll([game]);
+    else this.games = [...this.games, game];
   }
 
   upsertAll(games: Game[]) {

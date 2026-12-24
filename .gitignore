@@ -14,3 +14,5 @@ vite.config.ts.timestamp-*
 *.key
 *.key.pub
 dev-secrets.json
+/test-results
+/playwright-report

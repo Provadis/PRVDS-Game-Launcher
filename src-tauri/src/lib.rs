@@ -40,6 +40,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::scan_desktop,
             commands::import_shortcuts,
+            commands::orphaned_shortcuts,
+            commands::adopt_shortcuts,
+            commands::return_shortcuts,
             commands::scan_launchers,
             commands::import_launcher_games,
             commands::sync_launchers,
@@ -62,6 +65,7 @@ pub fn run() {
             commands::running_games,
             commands::sessions,
             commands::undo_import,
+            commands::can_put_back,
             commands::remove_game,
             commands::tidy_desktop,
             commands::restore_all,

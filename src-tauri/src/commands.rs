@@ -12,16 +12,13 @@ use launcher_core::bookmarks::{
 };
 use launcher_core::bulk::{BulkResult, BulkStep};
 use launcher_core::connectors::{self, CONNECTOR_PLATFORMS, InstalledGame};
-use launcher_core::desktop_icons::{self, IconPosition};
+use launcher_core::desktop_icons;
 use launcher_core::folders::{GameFolder, scan_folder};
-use launcher_core::importer::EntryState;
-use launcher_core::locate::locate;
-use launcher_core::model::{
-    ArtVersion, Collection, Game, GamePatch, GameSource, NewGame, Platform, Session,
-};
+use launcher_core::model::{ArtVersion, Collection, Game, GamePatch, Platform, Session};
 use launcher_core::playtime::{Matcher, SystemProcesses};
 use launcher_core::query::{GameQuery, SavedView, ViewDefinition};
 use launcher_core::scanner::{self, Candidate};
+use launcher_core::shortcuts::{Failure, Orphan, PutBack, place_icons};
 use launcher_core::suggest::{Suggestion, suggest};
 use launcher_core::util::now;
 use serde::Serialize;
@@ -45,173 +42,119 @@ pub async fn blocking<T: Send + 'static>(
 // ---- import -----------------------------------------------------------------
 
 #[tauri::command]
-pub fn scan_desktop(state: State<AppState>) -> Vec<Candidate> {
-    desktop_candidates(&state)
+pub async fn scan_desktop(app: AppHandle) -> CmdResult<Vec<Candidate>> {
+    blocking(move || Ok(app.state::<AppState>().shortcuts().on_desktop())).await
 }
 
-fn desktop_candidates(state: &AppState) -> Vec<Candidate> {
-    // Shortcuts we could only copy (public desktop) are still there: hide them.
-    let kept: Vec<String> = state
-        .importer
-        .entries()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|e| e.original_kept && e.state == EntryState::Moved)
-        .map(|e| e.original_path.to_lowercase())
-        .collect();
-    scanner::scan_dirs(&scanner::desktop_dirs())
-        .into_iter()
-        .filter(|c| !c.title.to_lowercase().contains("prvds game launcher"))
-        .filter(|c| !kept.contains(&c.path.to_lowercase()))
-        .collect()
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImportFailure {
-    path: String,
-    error: String,
-}
-
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportReport {
     imported: Vec<Game>,
-    failed: Vec<ImportFailure>,
+    failed: Vec<Failure>,
     /// Names of games whose shortcut had to stay on the desktop (no rights
     /// to delete it there, typically the public desktop).
     kept_on_desktop: Vec<String>,
 }
 
 #[tauri::command]
-pub fn import_shortcuts(
-    app: AppHandle,
-    state: State<AppState>,
-    paths: Vec<String>,
-) -> ImportReport {
-    let mut imported = Vec::new();
-    let mut failed = Vec::new();
-    let mut kept_on_desktop = Vec::new();
-    // Remember where the icons sat, so "back to desktop" can put them there again.
-    let positions = desktop_icons::read_positions();
-    for path in paths {
-        let pos = positions
-            .get(&desktop_icons::key(Path::new(&path)))
-            .copied();
-        match import_one(&state, Path::new(&path), pos) {
-            Ok((game, kept)) => {
-                if kept {
-                    kept_on_desktop.push(game.name.clone());
+pub async fn import_shortcuts(app: AppHandle, paths: Vec<String>) -> CmdResult<ImportReport> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let mut report = ImportReport::default();
+        // Remember where the icons sat, so "back to desktop" can put them there again.
+        let positions = desktop_icons::read_positions();
+        for path in paths {
+            let file = Path::new(&path);
+            let position = positions.get(&desktop_icons::key(file)).copied();
+            match state.shortcuts().import(file, position) {
+                Ok((game, kept)) => {
+                    if kept {
+                        report.kept_on_desktop.push(game.name.clone());
+                    }
+                    report.imported.push(game);
                 }
-                imported.push(game);
-            }
-            Err(error) => {
-                log::error!("Import fehlgeschlagen: {path}: {error}");
-                failed.push(ImportFailure { path, error });
+                Err(e) => {
+                    log::error!("Import fehlgeschlagen: {path}: {e}");
+                    let error = err(e);
+                    report.failed.push(Failure { path, error });
+                }
             }
         }
-    }
-    log::info!("Vom Desktop importiert: {} Spiele", imported.len());
-    let ids: Vec<i64> = imported.iter().map(|g| g.id).collect();
-    std::thread::spawn(move || enrich_games(app, ids));
-    ImportReport {
-        imported,
-        failed,
-        kept_on_desktop,
-    }
+        log::info!("Vom Desktop importiert: {} Spiele", report.imported.len());
+        enrich_later(&app, &report.imported);
+        Ok(report)
+    })
+    .await
 }
 
-/// Imports one shortcut. The flag says whether the original had to stay.
-fn import_one(state: &AppState, path: &Path, pos: Option<IconPosition>) -> CmdResult<(Game, bool)> {
-    let candidate = scanner::inspect(path).ok_or("Keine Verknüpfung")?;
-    let entry = state.importer.move_in_at(path, pos).map_err(err)?;
-    let install = locate(
-        candidate.platform,
-        candidate.platform_id.as_deref(),
-        candidate
-            .info
-            .target
-            .as_deref()
-            .filter(|_| candidate.kind != scanner::ShortcutKind::Url),
-        &candidate.title,
-    );
-    let new = NewGame {
-        name: candidate.title,
-        platform: Some(candidate.platform),
-        platform_id: candidate.platform_id,
-        shortcut_path: entry.stored_path.clone(),
-        original_path: Some(entry.original_path.clone()),
-        journal_id: Some(entry.id.clone()),
-        launch_target: candidate.info.target,
-        install_dir: install.install_dir,
-        process_exe: install.process_exe,
-        ..Default::default()
-    };
-    let lib = state.lib.lock().unwrap();
-    match lib.add_game(&new) {
-        Ok(g) => Ok((g, entry.original_kept)),
-        Err(e) => {
-            // Keep desktop and library consistent: put the shortcut back.
-            let _ = state.importer.restore(&entry.id);
-            Err(err(e))
+/// Loads covers and infos of new games in the background.
+fn enrich_later(app: &AppHandle, games: &[Game]) {
+    let app = app.clone();
+    let ids = games.iter().map(|g| g.id).collect();
+    std::thread::spawn(move || enrich_games(app, ids));
+}
+
+// ---- shortcuts without a game --------------------------------------------------
+
+/// Shortcuts in the library folder that belong to no game.
+#[tauri::command]
+pub async fn orphaned_shortcuts(app: AppHandle) -> CmdResult<Vec<Orphan>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        Ok(state.shortcuts().differences().map_err(err)?.unused)
+    })
+    .await
+}
+
+/// Takes them back into the library.
+#[tauri::command]
+pub async fn adopt_shortcuts(app: AppHandle, ids: Vec<String>) -> CmdResult<ImportReport> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let mut report = ImportReport::default();
+        for id in ids {
+            match state.shortcuts().adopt(&id) {
+                Ok(game) => report.imported.push(game),
+                Err(e) => report.failed.push(Failure {
+                    path: id,
+                    error: err(e),
+                }),
+            }
         }
-    }
+        enrich_later(&app, &report.imported);
+        Ok(report)
+    })
+    .await
+}
+
+/// Puts them back on the desktop.
+#[tauri::command]
+pub async fn return_shortcuts(app: AppHandle, ids: Vec<String>) -> CmdResult<RestoreReport> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let mut back = Vec::new();
+        let mut failed = Vec::new();
+        for id in ids {
+            match state.shortcuts().put_back_orphan(&id) {
+                Ok(b) => back.push(b),
+                Err(e) => failed.push(Failure {
+                    path: id,
+                    error: err(e),
+                }),
+            }
+        }
+        Ok(RestoreReport::new(back, failed))
+    })
+    .await
 }
 
 // ---- launchers (connectors) ---------------------------------------------------
 
 /// Moves desktop shortcuts of launcher games off the desktop, the same safe
-/// way as a desktop import (journal, icon position), so "back to desktop"
-/// can restore them. Returns the games that got a shortcut tidied away.
+/// way as a desktop import. Returns the games that got a shortcut tidied away.
 #[tauri::command]
 pub async fn tidy_desktop(app: AppHandle) -> CmdResult<Vec<Game>> {
-    blocking(move || {
-        let state = app.state::<AppState>();
-        let games: Vec<Game> = state
-            .lib
-            .lock()
-            .unwrap()
-            .games()
-            .map_err(err)?
-            .into_iter()
-            .filter(|g| g.source == GameSource::Connector && g.journal_id.is_none())
-            .collect();
-        if games.is_empty() {
-            return Ok(Vec::new());
-        }
-        let positions = desktop_icons::read_positions();
-        let mut done = Vec::new();
-        let mut used = std::collections::HashSet::new();
-        for c in desktop_candidates(&state) {
-            let Some(game) = games
-                .iter()
-                .find(|g| !used.contains(&g.id) && connectors::shortcut_matches(&c, g))
-            else {
-                continue;
-            };
-            let path = Path::new(&c.path);
-            let Ok(entry) = state
-                .importer
-                .move_in_at(path, positions.get(&desktop_icons::key(path)).copied())
-            else {
-                continue;
-            };
-            let lib = state.lib.lock().unwrap();
-            if lib
-                .set_desktop_shortcut(game.id, Some(&entry.id), Some(&entry.original_path))
-                .is_err()
-            {
-                let _ = state.importer.restore(&entry.id);
-                continue;
-            }
-            used.insert(game.id);
-            if let Ok(g) = lib.game(game.id) {
-                done.push(g);
-            }
-        }
-        Ok(done)
-    })
-    .await
+    blocking(move || app.state::<AppState>().shortcuts().tidy().map_err(err)).await
 }
 
 #[derive(Serialize)]
@@ -840,105 +783,66 @@ pub fn sessions(state: State<AppState>, id: i64) -> CmdResult<Vec<Session>> {
 
 /// Puts the shortcut back on the desktop and removes the game from the library.
 #[tauri::command]
-pub fn undo_import(state: State<AppState>, id: i64) -> CmdResult<String> {
-    let (restored, placement) = restore_game(&state, id)?;
-    place_icons(placement.into_iter().collect());
-    Ok(restored.to_string_lossy().into_owned())
+pub async fn undo_import(app: AppHandle, id: i64) -> CmdResult<String> {
+    blocking(move || {
+        let back = app.state::<AppState>().shortcuts().put_back(id);
+        let back = back.map_err(err)?;
+        let path = back.path.to_string_lossy().into_owned();
+        place_icons([back]);
+        Ok(path)
+    })
+    .await
 }
 
-/// Removes a game that has no shortcut to put back (launcher games). Play
-/// history goes with it; the game itself stays installed.
+/// Whether the game's shortcut can go back to the desktop. False if it is
+/// lost; the game can then only be removed without it.
 #[tauri::command]
-pub fn remove_game(state: State<AppState>, id: i64) -> CmdResult<()> {
-    let game = state.lib.lock().unwrap().game(id).map_err(err)?;
-    if game.source == GameSource::Desktop && game.journal_id.is_some() {
-        return Err("Dieses Spiel kommt vom Desktop. Leg es zurück auf den Desktop.".into());
-    }
-    // A launcher game whose shortcut we tidied away: put the shortcut back first.
-    if game.journal_id.is_some() {
-        let (_, placement) = restore_game(&state, id)?;
-        place_icons(placement.into_iter().collect());
-    }
-    let lib = state.lib.lock().unwrap();
-    let files = lib.delete_game(id).map_err(err)?;
-    state.covers().remove_files(&files);
-    Ok(())
+pub async fn can_put_back(app: AppHandle, id: i64) -> CmdResult<bool> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let game = state.lib.lock().unwrap().game(id).map_err(err)?;
+        state.shortcuts().can_put_back(&game).map_err(err)
+    })
+    .await
 }
 
-/// Puts a game's shortcut back and removes the game (launcher games stay). Returns the restored
-/// path and, if known, where its icon sat on the desktop.
-fn restore_game(state: &AppState, id: i64) -> CmdResult<(PathBuf, Option<Placement>)> {
-    let lib = state.lib.lock().unwrap();
-    let game = lib.game(id).map_err(err)?;
-    let journal_id = game
-        .journal_id
-        .clone()
-        .ok_or("Für dieses Spiel gibt es keinen Import-Eintrag")?;
-    let entry = state.importer.entry(&journal_id).map_err(err)?;
-    let restored = state.importer.restore(&journal_id).map_err(err)?;
-    log::info!("Zurück auf den Desktop gelegt: {}", game.name);
-    if game.source == GameSource::Connector {
-        // The game comes from a launcher and stays; only its shortcut goes back.
-        lib.set_desktop_shortcut(id, None, None).map_err(err)?;
-    } else {
-        let files = lib.delete_game(id).map_err(err)?;
-        state.covers().remove_files(&files);
-    }
-    let placement = entry.desktop_position.map(|position| Placement {
-        path: restored.clone(),
-        position,
-        moved_at: entry.moved_at,
-    });
-    Ok((restored, placement))
-}
-
-/// A restored shortcut whose icon should go back to its old spot.
-struct Placement {
-    path: PathBuf,
-    position: IconPosition,
-    moved_at: i64,
-}
-
-/// Moves restored icons back to their old spots, in the background: Explorer
-/// needs a moment to show new files before they can be positioned. If several
-/// had the same spot, the last one imported gets it, as it sat there last.
-fn place_icons(mut items: Vec<Placement>) {
-    if !items.is_empty() {
-        items.sort_by_key(|p| std::cmp::Reverse(p.moved_at));
-        let items = items.into_iter().map(|p| (p.path, p.position)).collect();
-        std::thread::spawn(move || {
-            desktop_icons::place_when_visible(items, Duration::from_secs(5))
-        });
-    }
+/// Removes a game that has no shortcut to put back (launcher games), or with
+/// `without_shortcut` one whose shortcut is lost. Play history goes with it;
+/// the game itself stays installed.
+#[tauri::command]
+pub async fn remove_game(app: AppHandle, id: i64, without_shortcut: bool) -> CmdResult<()> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let back = state.shortcuts().remove(id, without_shortcut);
+        place_icons(back.map_err(err)?);
+        Ok(())
+    })
+    .await
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreReport {
     restored: usize,
-    failed: Vec<ImportFailure>,
+    failed: Vec<Failure>,
+}
+
+impl RestoreReport {
+    fn new(back: Vec<PutBack>, failed: Vec<Failure>) -> Self {
+        let restored = back.len();
+        place_icons(back);
+        Self { restored, failed }
+    }
 }
 
 #[tauri::command]
-pub fn restore_all(state: State<AppState>) -> CmdResult<RestoreReport> {
-    let games = state.lib.lock().unwrap().games().map_err(err)?;
-    let mut restored = 0;
-    let mut failed = Vec::new();
-    let mut placements = Vec::new();
-    for g in games.into_iter().filter(|g| g.journal_id.is_some()) {
-        match restore_game(&state, g.id) {
-            Ok((_, placement)) => {
-                restored += 1;
-                placements.extend(placement);
-            }
-            Err(error) => failed.push(ImportFailure {
-                path: g.shortcut_path,
-                error,
-            }),
-        }
-    }
-    place_icons(placements);
-    Ok(RestoreReport { restored, failed })
+pub async fn restore_all(app: AppHandle) -> CmdResult<RestoreReport> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let (back, failed) = state.shortcuts().put_back_all().map_err(err)?;
+        Ok(RestoreReport::new(back, failed))
+    })
+    .await
 }
 
 // ---- tags & collections -----------------------------------------------------
