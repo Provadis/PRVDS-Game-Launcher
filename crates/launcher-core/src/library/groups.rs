@@ -5,6 +5,7 @@ use rusqlite::params;
 use super::Library;
 use crate::error::{Error, Result};
 use crate::model::{Collection, Game};
+use crate::msg;
 
 impl Library {
     pub(super) fn tags_of(&self, game_id: i64) -> Result<Vec<String>> {
@@ -30,7 +31,7 @@ impl Library {
     pub fn add_tag(&self, game_id: i64, tag: &str) -> Result<Game> {
         let tag = tag.trim();
         if tag.is_empty() {
-            return Err(Error::Other("Leerer Tag".into()));
+            return Err(Error::Reason(msg!("Leerer Tag")));
         }
         self.conn
             .execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", [tag])?;
@@ -79,7 +80,7 @@ impl Library {
     pub fn create_collection(&self, name: &str) -> Result<Collection> {
         let name = name.trim();
         if name.is_empty() {
-            return Err(Error::Other("Der Name darf nicht leer sein".into()));
+            return Err(Error::Reason(msg!("Der Name darf nicht leer sein")));
         }
         self.conn.execute(
             "INSERT INTO collections (name, position) VALUES (?1, (SELECT COALESCE(MAX(position), 0) + 1 FROM collections))",
@@ -95,7 +96,7 @@ impl Library {
     pub fn rename_collection(&self, id: i64, name: &str) -> Result<()> {
         let name = name.trim();
         if name.is_empty() {
-            return Err(Error::Other("Der Name darf nicht leer sein".into()));
+            return Err(Error::Reason(msg!("Der Name darf nicht leer sein")));
         }
         self.conn.execute(
             "UPDATE collections SET name = ?1 WHERE id = ?2",

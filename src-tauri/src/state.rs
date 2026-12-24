@@ -6,6 +6,7 @@ use launcher_core::backup::Backups;
 use launcher_core::bookmarks::LaunchGate;
 use launcher_core::connectors::InstalledGame;
 use launcher_core::covers::CoverStore;
+use launcher_core::error::Message;
 use launcher_core::importer::{Importer, JournalDamage};
 use launcher_core::library::Library;
 use launcher_core::playtime::Tracker;
@@ -33,7 +34,7 @@ pub struct AppState {
     pub backups: Backups,
     /// Why the library could not be opened. While set, `lib` is an empty
     /// stand-in and the interface only offers to restore a backup.
-    pub problem: Mutex<Option<String>>,
+    pub problem: Mutex<Option<Message>>,
     /// Shown once, then cleared.
     pub journal_notice: Mutex<Option<JournalNotice>>,
     /// What the last look into the launchers found, to import from.
@@ -66,7 +67,7 @@ impl AppState {
                 Ok(lib) => (lib, None),
                 Err(e) => {
                     log::error!("Bibliothek lässt sich nicht öffnen: {e}");
-                    (Library::open_in_memory()?, Some(e.to_string()))
+                    (Library::open_in_memory()?, Some(e.message()))
                 }
             };
         let mut tracker = Tracker::new();

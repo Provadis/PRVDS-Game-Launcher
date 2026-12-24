@@ -3,25 +3,31 @@
 use std::path::Path;
 
 use crate::bookmarks::open_program;
-use crate::error::{Error, Result};
+use crate::error::{Error, IoContext, Result};
 use crate::model::Game;
+use crate::msg;
 
 /// Whether there is something to start. Checked before any bookmark opens.
 pub fn check_startable(game: &Game) -> Result<()> {
     if !game.shortcut_path.is_empty() {
         if !Path::new(&game.shortcut_path).exists() {
-            return Err(Error::Other(format!(
-                "Verknüpfung nicht gefunden: {}",
-                game.shortcut_path
+            return Err(Error::Reason(msg!(
+                "Verknüpfung nicht gefunden: {path}",
+                path = game.shortcut_path
             )));
         }
         return Ok(());
     }
     let target = game.launch_target.as_deref().ok_or_else(|| {
-        Error::Other("Für dieses Spiel ist nicht bekannt, wie es gestartet wird".into())
+        Error::Reason(msg!(
+            "Für dieses Spiel ist nicht bekannt, wie es gestartet wird"
+        ))
     })?;
     if !target.contains("://") && !Path::new(target).exists() {
-        return Err(Error::Other(format!("Programm nicht gefunden: {target}")));
+        return Err(Error::Reason(msg!(
+            "Programm nicht gefunden: {path}",
+            path = target
+        )));
     }
     Ok(())
 }
@@ -29,14 +35,13 @@ pub fn check_startable(game: &Game) -> Result<()> {
 /// Starts a game: through its shortcut (desktop imports) or straight via the
 /// store URL / exe the launcher told us (connector games).
 pub fn start(game: &Game) -> Result<()> {
-    let failed = |e: std::io::Error| Error::Other(e.to_string());
     check_startable(game)?;
     if !game.shortcut_path.is_empty() {
-        return open::that_detached(&game.shortcut_path).map_err(failed);
+        return open::that_detached(&game.shortcut_path).ctx(&game.shortcut_path);
     }
     let target = game.launch_target.as_deref().unwrap_or_default();
     if target.contains("://") {
-        return open::that_detached(target).map_err(failed);
+        return open::that_detached(target).ctx(target);
     }
     let mut cmd = std::process::Command::new(target);
     cmd.args(split_args(game.launch_args.as_deref().unwrap_or("")));
@@ -48,7 +53,7 @@ pub fn start(game: &Game) -> Result<()> {
         Err(e) if e.raw_os_error() == Some(740) => {
             open_program(Path::new(target), game.launch_args.as_deref())
         }
-        other => other.map(|_| ()).map_err(failed),
+        other => other.map(|_| ()).ctx(target),
     }
 }
 

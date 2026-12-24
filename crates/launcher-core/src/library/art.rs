@@ -8,6 +8,7 @@ use super::{KEEP_PREVIOUS, Library};
 use crate::artwork::ArtKind;
 use crate::error::{Error, Result};
 use crate::model::{ArtOrigin, ArtVersion, Game};
+use crate::msg;
 use crate::util::now;
 
 const ART_COLUMNS: &str = "id, path, source, url, etag, chosen, replaced_at";
@@ -53,7 +54,7 @@ impl Library {
                 art_from_row,
             )
             .optional()?
-            .ok_or_else(|| Error::NotFound(format!("Bild {art_id}")))
+            .ok_or_else(|| Error::NotFound(msg!("Dieses Bild gibt es nicht mehr").detail(art_id)))
     }
 
     /// Adds an image and makes it the current one. Also returns the files of
@@ -125,7 +126,9 @@ impl Library {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?
-            .ok_or_else(|| Error::NotFound(format!("Bild {art_id}")))?;
+            .ok_or_else(|| {
+                Error::NotFound(msg!("Dieses Bild gibt es nicht mehr").detail(art_id))
+            })?;
         self.conn.execute(
             "UPDATE art SET replaced_at = ?1 \
              WHERE game_id = ?2 AND kind = ?3 AND replaced_at IS NULL AND id <> ?4",

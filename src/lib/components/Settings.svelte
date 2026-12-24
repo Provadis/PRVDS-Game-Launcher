@@ -9,6 +9,7 @@
   import { boardAuraOn, setBoardAura } from "#lib/aura.ts";
   import { readPref, writePref } from "#lib/prefs.ts";
   import { appearance } from "#lib/theme.svelte.ts";
+  import { errorText } from "#lib/errors.ts";
   import { i18n, setLang, t } from "#lib/i18n.svelte.ts";
   import GameFolders from "./GameFolders.svelte";
   import Appearance from "./Appearance.svelte";
@@ -113,7 +114,7 @@
       check = await api.checkUpdate(channel);
     } catch (e) {
       check = null;
-      app.error(t("Update-Prüfung fehlgeschlagen: {error}", { error: String(e) }));
+      app.error(t("Update-Prüfung fehlgeschlagen: {error}", { error: errorText(e) }));
     } finally {
       checking = false;
     }
@@ -125,7 +126,7 @@
       // On Windows the installer closes the app and starts the new version.
       await api.installUpdate();
     } catch (e) {
-      app.error(t("Update fehlgeschlagen: {error}", { error: String(e) }));
+      app.error(t("Update fehlgeschlagen: {error}", { error: errorText(e) }));
       installing = false;
     }
   }
@@ -147,7 +148,7 @@
       const r = await api.restoreAll();
       await app.load();
       app.toast(t("{n} Verknüpfungen zurück auf den Desktop gelegt", { n: r.restored }));
-      if (r.failed.length) app.toast(t("{n} fehlgeschlagen: {error}", { n: r.failed.length, error: r.failed[0].error }), "error");
+      if (r.failed.length) app.toast(t("{n} fehlgeschlagen: {error}", { n: r.failed.length, error: errorText(r.failed[0].error) }), "error");
     } catch (e) {
       app.error(e);
     } finally {

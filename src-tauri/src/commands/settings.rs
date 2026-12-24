@@ -5,7 +5,7 @@ use launcher_core::scanner::{self};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-use super::{CmdResult, blocking, err};
+use super::{CmdResult, blocking, err, open_path};
 use crate::state::AppState;
 
 #[derive(Serialize)]
@@ -54,5 +54,5 @@ pub async fn save_keys(app: AppHandle, keys: ArtworkKeys) -> CmdResult<KeyChecks
 
 #[tauri::command]
 pub fn open_data_folder(state: State<AppState>) -> CmdResult<()> {
-    open::that_detached(&state.data_dir).map_err(err)
+    open_path(&state.data_dir)
 }

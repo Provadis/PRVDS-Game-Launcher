@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::library::Library;
 use crate::model::{Game, Status};
+use crate::msg;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
@@ -65,7 +66,9 @@ fn run(conn: &Connection, step: &BulkStep) -> Result<Vec<BulkStep>> {
     let mut exists = conn.prepare("SELECT 1 FROM games WHERE id = ?1")?;
     for id in &step.ids {
         if !exists.exists([id])? {
-            return Err(Error::NotFound(format!("Spiel {id}")));
+            return Err(Error::NotFound(
+                msg!("Dieses Spiel gibt es nicht mehr").detail(id),
+            ));
         }
     }
     let link = |sql: &str, other: i64| -> Result<Vec<i64>> {
@@ -88,7 +91,7 @@ fn run(conn: &Connection, step: &BulkStep) -> Result<Vec<BulkStep>> {
         BulkAction::AddTag { tag } => {
             let tag = tag.trim();
             if tag.is_empty() {
-                return Err(Error::Other("Leerer Tag".into()));
+                return Err(Error::Reason(msg!("Leerer Tag")));
             }
             conn.execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", [tag])?;
             let id = tag_id(conn, tag)?.unwrap_or_default();

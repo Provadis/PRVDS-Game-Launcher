@@ -16,6 +16,7 @@ use serde::Serialize;
 
 use crate::error::{Error, IoContext, Result};
 use crate::library::{Library, SCHEMA_VERSION};
+use crate::msg;
 
 const DAY: i64 = 86_400;
 
@@ -198,7 +199,7 @@ impl Backups {
     fn path_of(&self, name: &str) -> Result<PathBuf> {
         let path = self.dir.join(name);
         if parse_name(name).is_none() || !path.is_file() {
-            return Err(Error::Other("Diese Sicherung gibt es nicht mehr".into()));
+            return Err(Error::Reason(msg!("Diese Sicherung gibt es nicht mehr")));
         }
         Ok(path)
     }
@@ -328,7 +329,7 @@ pub(crate) fn open_read_only(path: &Path) -> Result<Connection> {
 
 /// Makes sure a file is an intact library this version can read.
 fn check(path: &Path) -> Result<()> {
-    let damaged = || Error::Other("Diese Sicherung ist beschädigt".into());
+    let damaged = || Error::Reason(msg!("Diese Sicherung ist beschädigt"));
     let conn = open_read_only(path)?;
     let state: String = conn
         .query_row("PRAGMA integrity_check(1)", [], |r| r.get(0))
@@ -338,9 +339,9 @@ fn check(path: &Path) -> Result<()> {
         return Err(damaged());
     }
     if version > SCHEMA_VERSION {
-        return Err(Error::Other(
-            "Diese Sicherung stammt aus einer neueren Version der App".into(),
-        ));
+        return Err(Error::Reason(msg!(
+            "Diese Sicherung stammt aus einer neueren Version der App"
+        )));
     }
     Ok(())
 }

@@ -15,11 +15,12 @@ use serde::Serialize;
 use crate::connectors::shortcut_matches;
 use crate::covers::CoverStore;
 use crate::desktop_icons::{self, IconPosition};
-use crate::error::{Error, Result};
+use crate::error::{Error, Message, Result};
 use crate::importer::{EntryState, Importer, JournalEntry};
 use crate::library::Library;
 use crate::locate::locate;
 use crate::model::{Game, GameSource, NewGame};
+use crate::msg;
 use crate::scanner::{self, Candidate, ShortcutKind};
 use crate::util::file_name_of;
 
@@ -54,7 +55,7 @@ pub struct PutBack {
 #[serde(rename_all = "camelCase")]
 pub struct Failure {
     pub path: String,
-    pub error: String,
+    pub error: Message,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -122,7 +123,7 @@ impl Shortcuts<'_> {
             let imported = if found.iter().any(|c| c.path == path) {
                 self.import(file, position)
             } else {
-                Err(Error::Other("Nicht mehr auf dem Desktop".into()))
+                Err(Error::Reason(msg!("Nicht mehr auf dem Desktop")))
             };
             match imported {
                 Ok((game, kept)) => {
@@ -133,7 +134,7 @@ impl Shortcuts<'_> {
                 }
                 Err(e) => {
                     log::error!("Import fehlgeschlagen: {path}: {e}");
-                    let error = e.to_string();
+                    let error = e.message();
                     report.failed.push(Failure { path, error });
                 }
             }
@@ -145,7 +146,7 @@ impl Shortcuts<'_> {
     /// Imports one shortcut. The flag says whether the original had to stay.
     pub fn import(&self, path: &Path, position: Option<IconPosition>) -> Result<(Game, bool)> {
         let candidate =
-            scanner::inspect(path).ok_or_else(|| Error::Other("Keine Verknüpfung".into()))?;
+            scanner::inspect(path).ok_or_else(|| Error::Reason(msg!("Keine Verknüpfung")))?;
         let _pair = self.importer.pair_with_library();
         let entry = self.importer.move_in_at(path, position)?;
         match self.lib().add_game(&new_game(candidate, &entry)) {
@@ -211,7 +212,7 @@ impl Shortcuts<'_> {
         let journal_id = game
             .journal_id
             .as_deref()
-            .ok_or_else(|| Error::Other("Für dieses Spiel gibt es keinen Import-Eintrag".into()))?;
+            .ok_or_else(|| Error::Reason(msg!("Für dieses Spiel gibt es keinen Import-Eintrag")))?;
         let back = self.restore(journal_id)?;
         if game.source == GameSource::Connector {
             lib.set_desktop_shortcut(id, None, None)?;
@@ -239,7 +240,7 @@ impl Shortcuts<'_> {
                 Ok(b) => back.push(b),
                 Err(e) => failed.push(Failure {
                     path: g.shortcut_path,
-                    error: e.to_string(),
+                    error: e.message(),
                 }),
             }
         }
@@ -249,7 +250,7 @@ impl Shortcuts<'_> {
                 Ok(b) => back.push(b),
                 Err(e) => failed.push(Failure {
                     path: orphan.original_path,
-                    error: e.to_string(),
+                    error: e.message(),
                 }),
             }
         }
@@ -289,9 +290,9 @@ impl Shortcuts<'_> {
                 self.importer.close(journal_id)?;
                 log::info!("Ohne Verknüpfung entfernt: {}", game.name);
             } else if game.source == GameSource::Desktop {
-                return Err(Error::Other(
-                    "Dieses Spiel kommt vom Desktop. Leg es zurück auf den Desktop.".into(),
-                ));
+                return Err(Error::Reason(msg!(
+                    "Dieses Spiel kommt vom Desktop. Leg es zurück auf den Desktop."
+                )));
             } else {
                 back = Some(self.put_back(id)?);
             }
@@ -316,9 +317,9 @@ impl Shortcuts<'_> {
             .iter()
             .any(|g| g.journal_id.as_deref() == Some(journal_id));
         if taken || entry.state != EntryState::Moved {
-            return Err(Error::Other(
-                "Diese Verknüpfung ist inzwischen zugeordnet".into(),
-            ));
+            return Err(Error::Reason(msg!(
+                "Diese Verknüpfung ist inzwischen zugeordnet"
+            )));
         }
         Ok(entry)
     }
@@ -330,7 +331,7 @@ impl Shortcuts<'_> {
         let lib = self.lib();
         let entry = self.orphan_entry(&lib, journal_id)?;
         let candidate = scanner::inspect(Path::new(&entry.stored_path))
-            .ok_or_else(|| Error::Other("Keine Verknüpfung".into()))?;
+            .ok_or_else(|| Error::Reason(msg!("Keine Verknüpfung")))?;
         let owner = lib.games()?.into_iter().find(|g| {
             g.source == GameSource::Connector
                 && g.journal_id.is_none()

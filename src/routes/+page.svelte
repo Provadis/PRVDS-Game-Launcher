@@ -24,13 +24,14 @@
   import { checkOnStart } from "#lib/updates.ts";
   import { syncOnStart } from "#lib/launchers.ts";
   import { api } from "#lib/api.ts";
+  import { errorText, type Message } from "#lib/errors.ts";
   import { reloadLang, t } from "#lib/i18n.svelte.ts";
   import { loadPrefs, writePref } from "#lib/prefs.ts";
   import { appearance } from "#lib/theme.svelte.ts";
   import { openHome } from "#lib/home.ts";
 
   /** Why the library can't be opened; the app only offers a way out then. */
-  let problem = $state<string | null>(null);
+  let problem = $state<Message | null>(null);
   let ready = $state(false);
   /** The first time the window is closed. */
   let explainTray = $state(false);
@@ -84,8 +85,8 @@
     const unlisten = [
       listen<Game>("game-updated", (e) => app.upsert(e.payload)),
       listen<LaunchProgress | null>("launch-progress", (e) => app.setLaunchProgress(e.payload)),
-      listen<{ name: string; error: string }>("bookmark-failed", (e) =>
-        app.toast(t("„{name}“ konnte nicht geöffnet werden: {error}", e.payload), "error"),
+      listen<{ name: string; error: Message }>("bookmark-failed", (e) =>
+        app.toast(t("„{name}“ konnte nicht geöffnet werden: {error}", { name: e.payload.name, error: errorText(e.payload.error) }), "error"),
       ),
       listen<{ done: number; total: number }>("shortcut-progress", (e) => (app.progress = e.payload)),
       listen("explain-tray", () => (explainTray = true)),

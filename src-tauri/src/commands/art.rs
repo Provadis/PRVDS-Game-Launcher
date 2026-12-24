@@ -5,12 +5,14 @@ use std::time::Duration;
 
 use launcher_core::artwork::{ArtKind, ArtOption, read_image};
 use launcher_core::covers::ArtHistory;
+use launcher_core::error::IoContext;
 use launcher_core::model::Game;
+use launcher_core::msg;
 use launcher_core::util::now;
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use super::{CmdResult, blocking, err};
+use super::{CmdResult, blocking, err, unexpected};
 use crate::state::AppState;
 
 /// Loads images and infos of new games in the background.
@@ -150,8 +152,8 @@ pub async fn set_art_from_file(
     path: String,
 ) -> CmdResult<Game> {
     blocking(move || {
-        let file = std::fs::File::open(&path).map_err(err)?;
-        let size = file.metadata().map_err(err)?.len();
+        let file = std::fs::File::open(&path).ctx(&path).map_err(err)?;
+        let size = file.metadata().ctx(&path).map_err(err)?.len();
         let bytes = read_image(file, Some(size)).map_err(err)?;
         use_own_image(&app, id, kind, bytes)
     })
@@ -165,11 +167,13 @@ pub async fn set_art_from_file(
 #[tauri::command]
 pub async fn set_cover_from_bytes(app: AppHandle, request: Request<'_>) -> CmdResult<Game> {
     let id = request.headers().get("id").and_then(|v| v.to_str().ok());
-    let id = id.and_then(|v| v.parse().ok()).ok_or("Spiel fehlt")?;
+    let id = id
+        .and_then(|v| v.parse().ok())
+        .ok_or_else(|| msg!("Dieses Spiel gibt es nicht mehr"))?;
     let bytes = match request.body() {
         InvokeBody::Raw(bytes) => bytes.clone(),
         // How Tauri sends bytes when its own protocol is not available.
-        InvokeBody::Json(list) => serde_json::from_value(list.clone()).map_err(err)?,
+        InvokeBody::Json(list) => serde_json::from_value(list.clone()).map_err(unexpected)?,
     };
     blocking(move || {
         let bytes = read_image(bytes.as_slice(), None).map_err(err)?;

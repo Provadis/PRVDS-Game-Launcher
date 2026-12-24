@@ -61,7 +61,7 @@
     if (!file || !game) return;
     // Not even read if it is too large.
     if (file.size > 25 * 1024 * 1024) {
-      app.error("Das Bild ist größer als 25 MB");
+      app.error(t("Das Bild ist größer als 25 MB"));
       return;
     }
     try {

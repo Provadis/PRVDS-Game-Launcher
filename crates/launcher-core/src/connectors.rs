@@ -15,6 +15,7 @@ use crate::error::{Error, Result};
 use crate::folders::{Choice, GameFolder, process_exe_of, scan_folder};
 use crate::locate::{riot_product_info, steam_roots, vdf_values};
 use crate::model::{Game, GameSource, Platform};
+use crate::msg;
 use crate::util::{file_name_of, normalize_name, path_starts_with};
 
 /// How a connector game is started.
@@ -170,7 +171,7 @@ pub fn picked(found: &[InstalledGame], picks: &[Pick]) -> Result<Vec<InstalledGa
     };
     picks
         .iter()
-        .map(|p| pick(p).ok_or_else(|| Error::Other("Bitte die Launcher neu einlesen".into())))
+        .map(|p| pick(p).ok_or_else(|| Error::Reason(msg!("Bitte die Launcher neu einlesen"))))
         .collect()
 }
 

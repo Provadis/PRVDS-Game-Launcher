@@ -5,8 +5,10 @@ use std::time::Duration;
 use launcher_core::bookmarks::{
     self, Bookmark, BookmarkInput, BookmarkKind, LAUNCH_DELAY, LaunchSteps, run_launch,
 };
+use launcher_core::error::Message;
 use launcher_core::launch;
 use launcher_core::model::Game;
+use launcher_core::msg;
 use launcher_core::playtime::{Matcher, SystemProcesses};
 use launcher_core::util::now;
 use serde::Serialize;
@@ -28,7 +30,7 @@ struct LaunchProgress {
 #[serde(rename_all = "camelCase")]
 struct BookmarkFailed {
     name: String,
-    error: String,
+    error: Message,
 }
 
 /// Clears the countdown however the launch ends.
@@ -51,7 +53,7 @@ impl LaunchSteps for GameLaunch<'_> {
         bookmarks::open(bookmark).map_err(err)
     }
 
-    fn failed(&mut self, bookmark: &Bookmark, error: String) {
+    fn failed(&mut self, bookmark: &Bookmark, error: Message) {
         let name = bookmark.name.clone();
         let _ = self
             .app
@@ -106,7 +108,7 @@ pub async fn launch_game(
         let pass = state
             .launches
             .enter()
-            .ok_or("Es wird gerade schon ein Spiel gestartet")?;
+            .ok_or_else(|| msg!("Es wird gerade schon ein Spiel gestartet"))?;
         let game = state.lib.lock().unwrap().game(id).map_err(err)?;
         launch::check_startable(&game).map_err(err)?;
         // Nothing may open next to a running game.
@@ -185,15 +187,17 @@ pub async fn open_bookmark(app: AppHandle, game_id: i64, id: i64) -> CmdResult<(
             .bookmarks
             .iter()
             .find(|b| b.id == id)
-            .ok_or("Bookmark nicht gefunden")?;
+            .ok_or_else(|| msg!("Bookmark nicht gefunden"))?;
         if mark.kind == BookmarkKind::Program {
             // Also keeps a game from starting while the program opens.
             let _pass = state
                 .launches
                 .enter()
-                .ok_or("Es wird gerade schon ein Spiel gestartet")?;
+                .ok_or_else(|| msg!("Es wird gerade schon ein Spiel gestartet"))?;
             if is_active(&state, &game) {
-                return Err("Das Spiel läuft. Programme lassen sich erst danach öffnen.".into());
+                return Err(msg!(
+                    "Das Spiel läuft. Programme lassen sich erst danach öffnen."
+                ));
             }
             return bookmarks::open(mark).map_err(err);
         }

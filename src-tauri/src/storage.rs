@@ -5,12 +5,13 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use launcher_core::model::{Game, Platform};
+use launcher_core::msg;
 use launcher_core::storage::{self, Drive};
 use launcher_core::util::now;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::commands::{CmdResult, blocking, err};
+use crate::commands::{CmdResult, blocking, err, open_path};
 use crate::state::AppState;
 
 /// Wakes the background thread.
@@ -119,8 +120,8 @@ pub fn open_install_dir(state: State<AppState>, id: i64) -> CmdResult<()> {
     let dir = game
         .install_dir
         .filter(|d| std::path::Path::new(d).is_dir())
-        .ok_or("Der Ordner wurde nicht gefunden")?;
-    open::that_detached(dir).map_err(err)
+        .ok_or_else(|| msg!("Der Ordner wurde nicht gefunden"))?;
+    open_path(dir)
 }
 
 /// Opens the launcher a game can be uninstalled with. Games without one are
@@ -136,7 +137,7 @@ pub async fn open_store(app: AppHandle, id: i64) -> CmdResult<()> {
                 Err(e) => log::warn!("{target} ließ sich nicht öffnen: {e}"),
             }
         }
-        open::that_detached("ms-settings:appsfeatures").map_err(err)
+        open_path("ms-settings:appsfeatures")
     })
     .await
 }

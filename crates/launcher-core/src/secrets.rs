@@ -40,15 +40,21 @@ impl SecretStore {
     #[cfg(windows)]
     pub fn save(&self, keys: &ArtworkKeys) -> Result<()> {
         use crate::error::Error;
+        use crate::msg;
+
+        let failed = |e: keyring::Error| {
+            Error::Reason(msg!(
+                "Die Windows-Anmeldeinformationen lassen sich nicht ändern: {error}",
+                error = e
+            ))
+        };
         let set = |k: &str, v: &Option<String>| -> Result<()> {
-            let entry = keyring::Entry::new(SERVICE, k).map_err(|e| Error::Other(e.to_string()))?;
+            let entry = keyring::Entry::new(SERVICE, k).map_err(failed)?;
             match v.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                Some(v) => entry
-                    .set_password(v)
-                    .map_err(|e| Error::Other(e.to_string())),
+                Some(v) => entry.set_password(v).map_err(failed),
                 None => match entry.delete_credential() {
                     Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                    Err(e) => Err(Error::Other(e.to_string())),
+                    Err(e) => Err(failed(e)),
                 },
             }
         };

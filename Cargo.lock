@@ -2222,7 +2222,6 @@ dependencies = [
  "strsim",
  "sysinfo",
  "tempfile",
- "thiserror 2.0.21",
  "windows 0.62.2",
  "winreg 0.55.0",
 ]

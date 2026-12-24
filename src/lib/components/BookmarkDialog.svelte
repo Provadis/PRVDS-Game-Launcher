@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "#lib/errors.ts";
   import { t } from "#lib/i18n.svelte.ts";
   import { untrack } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
@@ -37,7 +38,7 @@
       app.upsert(await api.saveBookmark(game.id, bookmark?.id ?? null, input));
       onclose();
     } catch (err) {
-      error = t(String(err));
+      error = errorText(err);
     } finally {
       saving = false;
     }

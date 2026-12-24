@@ -18,6 +18,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::backup::{Backups, Reason, open_read_only};
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::util::now;
 
 use schema::MIGRATIONS;
@@ -46,9 +47,9 @@ fn schema_version(conn: &Connection) -> Result<i64> {
 
 fn refuse_newer(version: i64) -> Result<()> {
     if version > SCHEMA_VERSION {
-        return Err(Error::Other(
-            "Diese Bibliothek stammt aus einer neueren Version der App. Installiere die neueste Version oder stelle eine Sicherung wieder her.".into(),
-        ));
+        return Err(Error::Reason(msg!(
+            "Diese Bibliothek stammt aus einer neueren Version der App. Installiere die neueste Version oder stelle eine Sicherung wieder her."
+        )));
     }
     Ok(())
 }
@@ -84,7 +85,10 @@ impl Library {
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
         let state: String = conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
         if state != "ok" {
-            return Err(Error::Other(format!("Datenbank beschädigt: {state}")));
+            return Err(Error::Reason(msg!(
+                "Datenbank beschädigt: {error}",
+                error = state
+            )));
         }
         let version = schema_version(&conn)?;
         refuse_newer(version)?;

@@ -7,6 +7,7 @@ use rusqlite::params;
 use super::Library;
 use crate::boards::{Board, BoardField, BoardLayout, normalize_background, normalize_fields};
 use crate::error::{Error, Result};
+use crate::msg;
 use crate::query::{SavedView, ViewDefinition};
 
 impl Library {
@@ -37,7 +38,7 @@ impl Library {
     ) -> Result<SavedView> {
         let name = name.trim();
         if name.is_empty() {
-            return Err(Error::Other("Der Name darf nicht leer sein".into()));
+            return Err(Error::Reason(msg!("Der Name darf nicht leer sein")));
         }
         let json = serde_json::to_string(def)?;
         let id = match id {
@@ -104,14 +105,14 @@ impl Library {
         self.boards()?
             .into_iter()
             .find(|b| b.id == id)
-            .ok_or_else(|| Error::Other("Board nicht gefunden".into()))
+            .ok_or_else(|| Error::Reason(msg!("Board nicht gefunden")))
     }
 
     /// A new board with one empty field, so there is something to fill.
     pub fn create_board(&self, name: &str) -> Result<Board> {
         let name = name.trim();
         if name.is_empty() {
-            return Err(Error::Other("Der Name darf nicht leer sein".into()));
+            return Err(Error::Reason(msg!("Der Name darf nicht leer sein")));
         }
         let layout = BoardLayout {
             fields: vec![BoardField {
@@ -133,7 +134,7 @@ impl Library {
     pub fn save_board(&self, board: &Board) -> Result<Board> {
         let name = board.name.trim();
         if name.is_empty() {
-            return Err(Error::Other("Der Name darf nicht leer sein".into()));
+            return Err(Error::Reason(msg!("Der Name darf nicht leer sein")));
         }
         let ids = self.game_ids()?;
         let layout = BoardLayout {
@@ -146,7 +147,7 @@ impl Library {
             params![name, serde_json::to_string(&layout)?, board.id],
         )?;
         if changed == 0 {
-            return Err(Error::Other("Board nicht gefunden".into()));
+            return Err(Error::Reason(msg!("Board nicht gefunden")));
         }
         self.board(board.id)
     }

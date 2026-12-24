@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { i18n } from "#lib/i18n.svelte.ts";
 import { app } from "#lib/state.svelte.ts";
 import { emptyQuery, type Board } from "#lib/types.ts";
 import { game } from "../ui/game";
 
-const backend = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, calls: [] as [string, any][] }));
+const backend = vi.hoisted(() => ({ answers: {} as Record<string, unknown>, errors: {} as Record<string, unknown>, calls: [] as [string, any][] }));
 vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: (path: string) => path,
   invoke: async (cmd: string, args: unknown) => {
     backend.calls.push([cmd, args]);
     const answer = backend.answers[cmd] ?? null;
-    if (answer instanceof Error) throw answer.message;
+    if (cmd in backend.errors) throw backend.errors[cmd];
     return answer;
   },
 }));
@@ -23,6 +24,8 @@ const board = (...slots: Board["fields"][0]["slots"]): Board => ({
 
 beforeEach(() => {
   backend.answers = {};
+  backend.errors = {};
+  i18n.lang = "de";
   backend.calls = [];
   app.games = [game(1, "Abzu"), game(2, "Bastion"), game(3, "Celeste")];
   app.boards = [];
@@ -111,10 +114,12 @@ describe("launching", () => {
     expect(app.byId.get(1)?.playCount).toBe(1);
     expect(app.toasts).toHaveLength(1);
   });
-  test("an error is shown and logged", async () => {
-    backend.answers.launch_game = new Error("Kaputt");
+  test("an error is shown in the user's language and logged in full", async () => {
+    i18n.lang = "en";
+    backend.errors.launch_game = { text: "Kein Zugriff auf {path}", params: { path: "C:\\ori.exe" }, detail: "os error 5" };
     await app.launch(1);
-    expect(app.toasts).toMatchObject([{ kind: "error", text: "Kaputt" }]);
-    expect(backend.calls.at(-1)).toEqual(["log_ui", { level: "error", message: "Kaputt" }]);
+    expect(app.toasts).toMatchObject([{ kind: "error", text: "No access to C:\\ori.exe" }]);
+    const message = "Kein Zugriff auf C:\\ori.exe (os error 5)";
+    expect(backend.calls.at(-1)).toEqual(["log_ui", { level: "error", message }]);
   });
 });

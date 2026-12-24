@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{Error, Result};
+use crate::error::{Error, Message, Result};
+use crate::msg;
 
 /// Pause between the last opened bookmark and the game.
 pub const LAUNCH_DELAY: Duration = Duration::from_secs(5);
@@ -70,9 +71,9 @@ impl BookmarkInput {
     pub fn normalized(self) -> Result<BookmarkInput> {
         let target = self.target.trim().trim_matches('"').trim().to_string();
         if target.is_empty() {
-            return Err(Error::Other(match self.kind {
-                BookmarkKind::Link => "Der Link darf nicht leer sein".into(),
-                BookmarkKind::Program => "Bitte ein Programm auswählen".into(),
+            return Err(Error::Reason(match self.kind {
+                BookmarkKind::Link => msg!("Der Link darf nicht leer sein"),
+                BookmarkKind::Program => msg!("Bitte ein Programm auswählen"),
             }));
         }
         let (target, args, fallback) = match self.kind {
@@ -83,7 +84,7 @@ impl BookmarkInput {
                     format!("https://{target}")
                 };
                 let host = web_host(&url).ok_or_else(|| {
-                    Error::Other("Der Link muss mit http:// oder https:// beginnen".into())
+                    Error::Reason(msg!("Der Link muss mit http:// oder https:// beginnen"))
                 })?;
                 let host = host.strip_prefix("www.").unwrap_or(host).to_string();
                 (url, None, host)
@@ -221,10 +222,10 @@ impl Drop for LaunchPass<'_> {
 
 /// What happens during a launch, so the order can be tested without Windows.
 pub trait LaunchSteps {
-    fn open(&mut self, bookmark: &Bookmark) -> std::result::Result<(), String>;
-    fn failed(&mut self, bookmark: &Bookmark, error: String);
+    fn open(&mut self, bookmark: &Bookmark) -> std::result::Result<(), Message>;
+    fn failed(&mut self, bookmark: &Bookmark, error: Message);
     fn waiting(&mut self, delay: Duration);
-    fn start(&mut self) -> std::result::Result<(), String>;
+    fn start(&mut self) -> std::result::Result<(), Message>;
 }
 
 /// Opens the bookmarks, waits, starts the game. Without an opened bookmark
@@ -234,7 +235,7 @@ pub fn run_launch(
     delay: Duration,
     ticket: &LaunchTicket,
     steps: &mut impl LaunchSteps,
-) -> std::result::Result<bool, String> {
+) -> std::result::Result<bool, Message> {
     let mut opened = false;
     for b in bookmarks.iter().filter(|b| b.enabled) {
         if ticket.is_cancelled() {
@@ -263,9 +264,9 @@ pub fn run_launch(
 /// a program needs them; this returns once that question is answered.
 pub fn open(b: &Bookmark) -> Result<()> {
     if b.kind == BookmarkKind::Program && !Path::new(&b.target).exists() {
-        return Err(Error::Other(format!(
-            "Programm nicht gefunden: {}",
-            b.target
+        return Err(Error::Reason(msg!(
+            "Programm nicht gefunden: {path}",
+            path = b.target
         )));
     }
     let dir = match b.kind {
@@ -293,13 +294,14 @@ mod imp {
     use windows::core::{HSTRING, PCWSTR, w};
 
     use crate::error::{Error, Result};
+    use crate::msg;
 
     pub fn shell_open(target: &str, args: Option<&str>, dir: Option<&Path>) -> Result<()> {
         // A thread of its own, because the shell wants COM in apartment mode.
         std::thread::scope(|s| {
             s.spawn(|| execute(target, args, dir))
                 .join()
-                .unwrap_or_else(|_| Err(Error::Other("Öffnen fehlgeschlagen".into())))
+                .unwrap_or_else(|_| Err(Error::Reason(msg!("Öffnen fehlgeschlagen"))))
         })
     }
 
@@ -327,7 +329,9 @@ mod imp {
             if com {
                 CoUninitialize();
             }
-            result.map_err(|e| Error::Other(e.message()))
+            result.map_err(|e| {
+                Error::Reason(msg!("Öffnen fehlgeschlagen: {error}", error = e.message()))
+            })
         }
     }
 }
@@ -337,9 +341,10 @@ mod imp {
     use std::path::Path;
 
     use crate::error::{Error, Result};
+    use crate::msg;
 
     pub fn shell_open(_: &str, _: Option<&str>, _: Option<&Path>) -> Result<()> {
-        Err(Error::Other("Wird nur unter Windows unterstützt".into()))
+        Err(Error::Reason(msg!("Wird nur unter Windows unterstützt")))
     }
 }
 
@@ -378,15 +383,15 @@ mod tests {
     }
 
     impl LaunchSteps for Log {
-        fn open(&mut self, b: &Bookmark) -> std::result::Result<(), String> {
+        fn open(&mut self, b: &Bookmark) -> std::result::Result<(), Message> {
             if self.broken.contains(&b.name.as_str()) {
-                return Err("kaputt".into());
+                return Err(msg!("Öffnen fehlgeschlagen"));
             }
             self.steps.push(format!("open {}", b.name));
             self.opened_at = Some(Instant::now());
             Ok(())
         }
-        fn failed(&mut self, b: &Bookmark, _: String) {
+        fn failed(&mut self, b: &Bookmark, _: Message) {
             self.steps.push(format!("failed {}", b.name));
         }
         fn waiting(&mut self, _: Duration) {
@@ -395,7 +400,7 @@ mod tests {
                 assert!(t.cancel());
             }
         }
-        fn start(&mut self) -> std::result::Result<(), String> {
+        fn start(&mut self) -> std::result::Result<(), Message> {
             self.steps.push("start".into());
             self.started_at = Some(Instant::now());
             Ok(())
