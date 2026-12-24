@@ -692,7 +692,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -814,7 +814,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.101.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2071,7 +2071,7 @@ name = "launcher-core"
 version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
- "dirs 6.0.0",
+ "dirs 7.0.0",
  "image",
  "keyring",
  "lnk",
@@ -2996,7 +2996,7 @@ dependencies = [
 name = "prvds-game-launcher"
 version = "0.5.0"
 dependencies = [
- "dirs 6.0.0",
+ "dirs 7.0.0",
  "launcher-core",
  "log",
  "open",
