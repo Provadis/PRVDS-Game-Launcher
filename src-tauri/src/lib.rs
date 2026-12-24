@@ -1,11 +1,13 @@
-mod backups;
-mod commands;
-mod logs;
-mod state;
-mod storage;
-mod tracker;
-mod tray;
-mod updates;
+// Public only for the tests in `tests/`: unit tests in here would not start on
+// Windows, see build.rs.
+pub mod backups;
+pub mod commands;
+pub mod logs;
+pub mod state;
+pub mod storage;
+pub mod tracker;
+pub mod tray;
+pub mod updates;
 
 use tauri::Manager;
 

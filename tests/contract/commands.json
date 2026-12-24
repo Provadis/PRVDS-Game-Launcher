@@ -1,0 +1,750 @@
+{
+  "scan_desktop": [
+    {}
+  ],
+  "import_shortcuts": [
+    {
+      "paths": [
+        "C:\\Users\\Ali\\Desktop\\Ori.lnk"
+      ]
+    }
+  ],
+  "orphaned_shortcuts": [
+    {}
+  ],
+  "adopt_shortcuts": [
+    {
+      "ids": [
+        "j1"
+      ]
+    }
+  ],
+  "return_shortcuts": [
+    {
+      "ids": [
+        "j1"
+      ]
+    }
+  ],
+  "scan_launchers": [
+    {
+      "platforms": []
+    },
+    {
+      "platforms": [
+        "steam",
+        "battlenet"
+      ]
+    }
+  ],
+  "import_launcher_games": [
+    {
+      "picks": [
+        {
+          "id": "steam:1",
+          "platform": null,
+          "exe": null
+        },
+        {
+          "id": "other:x",
+          "platform": "ea",
+          "exe": "C:\\x.exe"
+        }
+      ]
+    }
+  ],
+  "list_game_folders": [
+    {}
+  ],
+  "add_game_folders": [
+    {
+      "paths": [
+        "D:\\Spiele"
+      ]
+    }
+  ],
+  "remove_game_folder": [
+    {
+      "id": 1
+    }
+  ],
+  "set_folder_platform": [
+    {
+      "id": 1,
+      "platform": null
+    },
+    {
+      "id": 1,
+      "platform": "steam"
+    }
+  ],
+  "save_folder_choice": [
+    {
+      "game": "D:\\Spiele\\Ori",
+      "platform": null,
+      "exe": null
+    },
+    {
+      "game": "D:\\Spiele\\Ori",
+      "platform": "epic",
+      "exe": "D:\\Spiele\\Ori\\ori.exe"
+    }
+  ],
+  "sync_launchers": [
+    {}
+  ],
+  "list_games": [
+    {}
+  ],
+  "query_games": [
+    {
+      "query": {
+        "search": "",
+        "platforms": [],
+        "tags": [],
+        "genre": null,
+        "collection": null,
+        "favoritesOnly": false,
+        "includeHidden": false,
+        "played": "any",
+        "statuses": [],
+        "notPlayedForDays": null,
+        "playedWithinDays": null,
+        "sort": "name",
+        "descending": false
+      }
+    },
+    {
+      "query": {
+        "search": "ori",
+        "platforms": [
+          "steam",
+          "epic",
+          "ubisoft",
+          "ea",
+          "battlenet",
+          "riot",
+          "other"
+        ],
+        "tags": [
+          "Koop"
+        ],
+        "genre": "Plattformer",
+        "collection": 3,
+        "favoritesOnly": true,
+        "includeHidden": true,
+        "played": "neverPlayed",
+        "statuses": [
+          "none",
+          "planned",
+          "playing",
+          "finished",
+          "dropped"
+        ],
+        "notPlayedForDays": 30,
+        "playedWithinDays": 7,
+        "sort": "playtime",
+        "descending": true
+      }
+    }
+  ],
+  "get_game": [
+    {
+      "id": 1
+    }
+  ],
+  "update_game": [
+    {
+      "id": 1,
+      "patch": {
+        "name": "Ori",
+        "platform": "epic",
+        "launchExe": "C:\\Spiele\\Ori\\ori.exe",
+        "favorite": true,
+        "hidden": false,
+        "installDir": "C:\\Spiele\\Ori",
+        "processExe": "ori.exe",
+        "launchWithBookmarks": true,
+        "status": "playing",
+        "notes": "Zeile 1\nZeile 2"
+      }
+    },
+    {
+      "id": 1,
+      "patch": {
+        "installDir": null,
+        "processExe": null
+      }
+    },
+    {
+      "id": 1,
+      "patch": {}
+    }
+  ],
+  "bulk_edit": [
+    {
+      "steps": [
+        {
+          "ids": [
+            1,
+            2
+          ],
+          "action": {
+            "type": "addTag",
+            "tag": "Koop"
+          }
+        },
+        {
+          "ids": [
+            1
+          ],
+          "action": {
+            "type": "removeTag",
+            "tag": "Koop"
+          }
+        },
+        {
+          "ids": [
+            1
+          ],
+          "action": {
+            "type": "addToCollection",
+            "collectionId": 3
+          }
+        },
+        {
+          "ids": [
+            1
+          ],
+          "action": {
+            "type": "removeFromCollection",
+            "collectionId": 3
+          }
+        },
+        {
+          "ids": [
+            1
+          ],
+          "action": {
+            "type": "favorite",
+            "on": true
+          }
+        },
+        {
+          "ids": [
+            1
+          ],
+          "action": {
+            "type": "hidden",
+            "on": false
+          }
+        },
+        {
+          "ids": [
+            1
+          ],
+          "action": {
+            "type": "status",
+            "status": "finished"
+          }
+        }
+      ]
+    }
+  ],
+  "suggestions": [
+    {
+      "seed": 4294967295
+    }
+  ],
+  "storage_report": [
+    {}
+  ],
+  "recheck_sizes": [
+    {}
+  ],
+  "open_install_dir": [
+    {
+      "id": 1
+    }
+  ],
+  "open_store": [
+    {
+      "id": 1
+    }
+  ],
+  "launch_game": [
+    {
+      "id": 1,
+      "withBookmarks": null
+    },
+    {
+      "id": 1,
+      "withBookmarks": true
+    }
+  ],
+  "cancel_launch": [
+    {}
+  ],
+  "save_bookmark": [
+    {
+      "gameId": 1,
+      "id": null,
+      "bookmark": {
+        "name": "Wiki",
+        "kind": "link",
+        "target": "https://example.com",
+        "args": null,
+        "enabled": true
+      }
+    },
+    {
+      "gameId": 1,
+      "id": 2,
+      "bookmark": {
+        "name": "Karte",
+        "kind": "program",
+        "target": "C:\\karte.exe",
+        "args": "--voll",
+        "enabled": false
+      }
+    }
+  ],
+  "delete_bookmark": [
+    {
+      "gameId": 1,
+      "id": 2
+    }
+  ],
+  "open_bookmark": [
+    {
+      "gameId": 1,
+      "id": 2
+    }
+  ],
+  "running_games": [
+    {}
+  ],
+  "sessions": [
+    {
+      "id": 1
+    }
+  ],
+  "tidy_desktop": [
+    {}
+  ],
+  "can_put_back": [
+    {
+      "id": 1
+    }
+  ],
+  "remove_game": [
+    {
+      "id": 1,
+      "withoutShortcut": false
+    },
+    {
+      "id": 1,
+      "withoutShortcut": true
+    }
+  ],
+  "undo_import": [
+    {
+      "id": 1
+    }
+  ],
+  "restore_all": [
+    {}
+  ],
+  "list_tags": [
+    {}
+  ],
+  "add_tag": [
+    {
+      "id": 1,
+      "tag": "Koop"
+    }
+  ],
+  "remove_tag": [
+    {
+      "id": 1,
+      "tag": "Koop"
+    }
+  ],
+  "list_collections": [
+    {}
+  ],
+  "create_collection": [
+    {
+      "name": "Koop"
+    }
+  ],
+  "rename_collection": [
+    {
+      "id": 3,
+      "name": "Solo"
+    }
+  ],
+  "delete_collection": [
+    {
+      "id": 3
+    }
+  ],
+  "set_in_collection": [
+    {
+      "collectionId": 3,
+      "gameId": 1,
+      "member": true
+    }
+  ],
+  "list_views": [
+    {}
+  ],
+  "save_view": [
+    {
+      "id": null,
+      "name": "Offen",
+      "definition": {
+        "query": {
+          "search": "ori",
+          "platforms": [
+            "steam",
+            "epic",
+            "ubisoft",
+            "ea",
+            "battlenet",
+            "riot",
+            "other"
+          ],
+          "tags": [
+            "Koop"
+          ],
+          "genre": "Plattformer",
+          "collection": 3,
+          "favoritesOnly": true,
+          "includeHidden": true,
+          "played": "neverPlayed",
+          "statuses": [
+            "none",
+            "planned",
+            "playing",
+            "finished",
+            "dropped"
+          ],
+          "notPlayedForDays": 30,
+          "playedWithinDays": 7,
+          "sort": "playtime",
+          "descending": true
+        },
+        "layout": {
+          "mode": "list",
+          "coverSize": 180
+        }
+      }
+    },
+    {
+      "id": 1,
+      "name": "Alle",
+      "definition": {
+        "query": {
+          "search": "",
+          "platforms": [],
+          "tags": [],
+          "genre": null,
+          "collection": null,
+          "favoritesOnly": false,
+          "includeHidden": false,
+          "played": "any",
+          "statuses": [],
+          "notPlayedForDays": null,
+          "playedWithinDays": null,
+          "sort": "name",
+          "descending": false
+        },
+        "layout": {
+          "mode": "grid",
+          "coverSize": 200
+        }
+      }
+    }
+  ],
+  "delete_view": [
+    {
+      "id": 1
+    }
+  ],
+  "list_boards": [
+    {}
+  ],
+  "create_board": [
+    {
+      "name": "Abend"
+    }
+  ],
+  "save_board": [
+    {
+      "board": {
+        "id": 1,
+        "name": "Abend",
+        "followGame": true,
+        "background": {
+          "kind": "preset",
+          "value": "aurora",
+          "align": "center",
+          "dim": 40
+        },
+        "fields": [
+          {
+            "id": "f0",
+            "title": "Links",
+            "x": 1,
+            "y": 2,
+            "dx": 3,
+            "dy": 4,
+            "cols": 8,
+            "rows": 2,
+            "height": 500,
+            "slots": [
+              {
+                "col": 0,
+                "row": 0,
+                "gameId": 1
+              },
+              {
+                "col": 1,
+                "row": 0,
+                "gameId": 2,
+                "size": "big",
+                "others": [
+                  3,
+                  4
+                ],
+                "flow": "horizontal"
+              },
+              {
+                "col": 3,
+                "row": 0,
+                "gameId": 5,
+                "size": "custom",
+                "cols": 4,
+                "rows": 2,
+                "others": [
+                  6
+                ],
+                "flow": "vertical"
+              }
+            ],
+            "style": "border",
+            "borderColor": "#aabbcc"
+          },
+          {
+            "id": "f1",
+            "title": "",
+            "x": 0,
+            "y": 30,
+            "cols": 4,
+            "rows": 1,
+            "slots": [],
+            "collectionId": 3,
+            "status": null
+          },
+          {
+            "id": "f2",
+            "title": "Offen",
+            "x": 0,
+            "y": 60,
+            "cols": 4,
+            "rows": 1,
+            "slots": [],
+            "collectionId": null,
+            "status": "planned",
+            "style": "glass"
+          }
+        ]
+      }
+    },
+    {
+      "board": {
+        "id": 2,
+        "name": "Leer",
+        "fields": [],
+        "background": null,
+        "followGame": false
+      }
+    }
+  ],
+  "delete_board": [
+    {
+      "id": 1
+    }
+  ],
+  "import_background": [
+    {
+      "path": "C:\\Bilder\\wald.jpg"
+    }
+  ],
+  "art_options": [
+    {
+      "id": 1,
+      "kind": "cover"
+    },
+    {
+      "id": 1,
+      "kind": "hero"
+    }
+  ],
+  "art_history": [
+    {
+      "id": 1,
+      "kind": "cover"
+    }
+  ],
+  "restore_art": [
+    {
+      "id": 1,
+      "artId": 7
+    }
+  ],
+  "set_art_auto": [
+    {
+      "id": 1,
+      "kind": "hero",
+      "auto": true
+    }
+  ],
+  "check_art": [
+    {}
+  ],
+  "set_art_from_url": [
+    {
+      "id": 1,
+      "kind": "cover",
+      "url": "https://example.com/a.jpg",
+      "source": "steamgriddb"
+    }
+  ],
+  "set_art_from_file": [
+    {
+      "id": 1,
+      "kind": "cover",
+      "path": "C:\\Bilder\\ori.png"
+    }
+  ],
+  "reload_art": [
+    {
+      "id": 1
+    }
+  ],
+  "set_cover_from_bytes": [
+    [
+      1,
+      2
+    ]
+  ],
+  "refresh_metadata": [
+    {
+      "id": 1
+    }
+  ],
+  "get_settings": [
+    {}
+  ],
+  "save_keys": [
+    {
+      "keys": {
+        "steamgriddb": "abc",
+        "igdbClientId": "",
+        "igdbClientSecret": null
+      }
+    }
+  ],
+  "check_update": [
+    {
+      "channel": "stable"
+    },
+    {
+      "channel": "dev"
+    }
+  ],
+  "install_update": [
+    {}
+  ],
+  "get_prefs": [
+    {}
+  ],
+  "set_pref": [
+    {
+      "key": "lang",
+      "value": "en"
+    },
+    {
+      "key": "lang",
+      "value": null
+    }
+  ],
+  "list_backups": [
+    {}
+  ],
+  "create_backup": [
+    {}
+  ],
+  "restore_backup": [
+    {
+      "name": "library-2026-01-01.db"
+    }
+  ],
+  "startup_problem": [
+    {}
+  ],
+  "journal_notice": [
+    {}
+  ],
+  "reopen_library": [
+    {
+      "fresh": true
+    }
+  ],
+  "hide_window": [
+    {}
+  ],
+  "quit_app": [
+    {}
+  ],
+  "set_tray_texts": [
+    {
+      "open": "Öffnen",
+      "quit": "Beenden"
+    }
+  ],
+  "get_autostart": [
+    {}
+  ],
+  "set_autostart": [
+    {
+      "on": true
+    }
+  ],
+  "log_ui": [
+    {
+      "level": "error",
+      "message": "Text"
+    },
+    {
+      "level": "debug",
+      "message": "Text"
+    }
+  ],
+  "is_log_verbose": [
+    {}
+  ],
+  "set_log_verbose": [
+    {
+      "on": true
+    }
+  ],
+  "open_logs": [
+    {}
+  ],
+  "open_data_folder": [
+    {}
+  ]
+}

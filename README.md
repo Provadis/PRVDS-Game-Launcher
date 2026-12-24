@@ -264,7 +264,9 @@ Voraussetzungen: Rust (stable), Node.js 22, unter Windows WebView2 (ist bei Wind
 ```bash
 npm install
 npm run tauri dev           # App im Entwicklungsmodus
-cargo test -p launcher-core # Tests der Kernlogik
+cargo test --workspace      # Tests in Rust, auch der Tauri-Schicht (ohne Fenster)
+npm test                    # Tests der Logik der Oberfläche
+npm run test:ui             # Oberfläche im Browser mit nachgestelltem Backend
 npm run check               # Typprüfung der Oberfläche
 cargo clippy --workspace --all-targets -- -D warnings
 npm run tauri build         # Installer unter target/release/bundle

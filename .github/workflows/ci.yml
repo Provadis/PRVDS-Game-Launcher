@@ -41,7 +41,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
-          components: clippy
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -65,8 +65,10 @@ jobs:
         run: npm run check
       - name: Frontend build
         run: npm run build
-      - name: Core tests
-        run: cargo test -p launcher-core
+      - name: Rust formatting
+        run: cargo fmt --all --check
+      - name: Rust tests
+        run: cargo test --workspace
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
@@ -82,6 +84,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Logic of the interface, and what it sends to the backend
+        run: npm test
       - run: npx playwright install --with-deps --only-shell chromium
       - name: Interface in a browser, with a simulated backend
         run: npm run test:ui
