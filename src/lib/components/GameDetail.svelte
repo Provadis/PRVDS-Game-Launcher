@@ -143,7 +143,7 @@
       await remove(game);
       return;
     }
-    if (!confirm(t("„{name}“ zurück auf den Desktop legen und aus der Bibliothek entfernen?", { name: game.name }) + bookmarksGone)) return;
+    if (!confirm(t("„{name}“ zurück auf den Desktop legen? Das Spiel verschwindet dabei aus der Bibliothek. Importierst du es wieder, sind Spielzeit, Bookmarks und Plätze auf Boards wieder da.", { name: game.name }))) return;
     leaving = true;
     try {
       const path = await api.undoImport(game.id);

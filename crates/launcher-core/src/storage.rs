@@ -43,7 +43,7 @@ impl Library {
     pub fn sizes_due(&self, now: i64) -> Result<Vec<DueSize>> {
         let mut stmt = self.conn().prepare(
             "SELECT id, install_dir FROM games \
-             WHERE installed AND COALESCE(install_dir, '') <> '' \
+             WHERE installed AND away_since IS NULL AND COALESCE(install_dir, '') <> '' \
                AND (size_checked_at IS NULL OR size_checked_at <= ?1 OR size_checked_at > ?2) \
              ORDER BY size_checked_at IS NOT NULL, size_checked_at, id",
         )?;

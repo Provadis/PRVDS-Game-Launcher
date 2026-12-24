@@ -248,6 +248,10 @@ impl TileSize {
 }
 
 impl BoardSlot {
+    fn games(&self) -> impl Iterator<Item = i64> {
+        std::iter::once(self.game_id).chain(self.others.iter().copied())
+    }
+
     fn cells(&self) -> impl Iterator<Item = (u32, u32)> + use<> {
         let (col, row) = (self.col, self.row);
         let (cols, rows) = match self.size {
@@ -373,6 +377,57 @@ pub fn normalize_fields(
         .collect()
 }
 
+/// Puts games that are `away` back into cleaned up `fields`, from the board as
+/// it was `stored` before. Nobody saw them there, so nobody removed them.
+pub fn keep_places(fields: &mut [BoardField], stored: &[BoardField], away: impl Fn(i64) -> bool) {
+    for f in fields {
+        if f.collection_id.is_some() || f.status.is_some() {
+            continue;
+        }
+        let Some(before) = stored.iter().find(|b| b.id == f.id) else {
+            continue;
+        };
+        for old in &before.slots {
+            if !old.games().any(&away) {
+                continue;
+            }
+            let mut seen = old.clone();
+            let shown = seen.keep_games(|g| !away(g));
+            if shown && let Some(slot) = f.slots.iter_mut().find(|s| **s == seen) {
+                // Unchanged since.
+                *slot = old.clone();
+                continue;
+            }
+            let missing = old.games().filter(|&g| away(g));
+            let changed = f
+                .slots
+                .iter_mut()
+                .find(|s| s.games().any(|g| old.games().any(|o| o == g)));
+            if let Some(slot) = changed {
+                slot.others.extend(missing);
+                continue;
+            }
+            let mut rest = old.clone();
+            rest.keep_games(&away);
+            let free = |s: &BoardSlot| {
+                s.cells().all(|(col, row)| {
+                    col < f.cols
+                        && row < f.rows
+                        && !f.slots.iter().any(|o| o.cells().any(|c| c == (col, row)))
+                })
+            };
+            if !free(&rest) {
+                rest.size = TileSize::Normal;
+                (rest.cols, rest.rows) = (0, 0);
+            }
+            if free(&rest) {
+                f.slots.push(rest);
+            }
+        }
+        f.slots.sort_by_key(|s| (s.row, s.col));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -415,6 +470,46 @@ mod tests {
                 slot(4, 0, 2),
             ]
         );
+    }
+
+    #[test]
+    fn games_that_are_away_keep_their_places() {
+        let away = |id| id >= 10;
+        let field = |slots: Vec<BoardSlot>| BoardField {
+            id: "f".into(),
+            slots,
+            ..Default::default()
+        };
+        let switcher = |col, game_id, others: &[i64]| BoardSlot {
+            others: others.to_vec(),
+            ..slot(col, 0, game_id)
+        };
+        let kept = |stored: &[BoardSlot], new: &[BoardSlot]| {
+            let mut fields = vec![field(new.to_vec())];
+            keep_places(&mut fields, &[field(stored.to_vec())], away);
+            fields.remove(0).slots
+        };
+        // Alone, first in a switcher, and a switcher nobody is left of.
+        let stored = [
+            slot(0, 0, 10),
+            switcher(1, 11, &[1, 2]),
+            switcher(2, 12, &[13]),
+        ];
+        let seen = [switcher(1, 1, &[2])];
+        assert_eq!(kept(&stored, &seen), stored);
+        // The switcher moved and lost a game; the first place is taken.
+        let changed = [slot(0, 0, 3), slot(3, 0, 2)];
+        assert_eq!(
+            kept(&stored, &changed),
+            [slot(0, 0, 3), switcher(2, 12, &[13]), switcher(3, 2, &[11])]
+        );
+        // A tile that no longer fits as a whole gets smaller.
+        let big = BoardSlot {
+            size: TileSize::Banner,
+            ..slot(0, 0, 10)
+        };
+        let next = [slot(1, 0, 1)];
+        assert_eq!(kept(&[big], &next), [slot(0, 0, 10), slot(1, 0, 1)]);
     }
 
     #[test]

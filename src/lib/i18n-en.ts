@@ -94,7 +94,8 @@ export const en: Record<string, string> = {
     "Remove “{name}” from the library? The game stays installed, playtime and tags are lost.",
   "Die Desktop-Verknüpfung kommt zurück.": "The desktop shortcut comes back.",
   "„{name}“ entfernt": "“{name}” removed",
-  "„{name}“ zurück auf den Desktop legen und aus der Bibliothek entfernen?": "Put “{name}” back on the desktop and remove it from the library?",
+  "„{name}“ zurück auf den Desktop legen? Das Spiel verschwindet dabei aus der Bibliothek. Importierst du es wieder, sind Spielzeit, Bookmarks und Plätze auf Boards wieder da.":
+    "Put “{name}” back on the desktop? The game disappears from the library. If you import it again, its playtime, bookmarks and places on boards are back.",
   "Verknüpfung wiederhergestellt: {path}": "Shortcut restored: {path}",
   "Cover ändern": "Change cover",
   "Bild hier ablegen": "Drop image here",
@@ -263,8 +264,8 @@ export const en: Record<string, string> = {
   "Fertig, {n} Spiele ohne neue Bilder": "Done, {n} games without new images",
   "Update-Prüfung fehlgeschlagen: {error}": "Update check failed: {error}",
   "Update fehlgeschlagen: {error}": "Update failed: {error}",
-  "Wirklich ALLE Verknüpfungen zurück auf den Desktop legen? Desktop-Spiele werden dabei samt ihren Bookmarks aus der Bibliothek entfernt.":
-    "Really put ALL shortcuts back on the desktop? Desktop games and their bookmarks will be removed from the library.",
+  "Wirklich ALLE Verknüpfungen zurück auf den Desktop legen? Desktop-Spiele verschwinden dabei aus der Bibliothek. Importierst du sie wieder, sind Spielzeit, Bookmarks und Plätze auf Boards wieder da.":
+    "Really put ALL shortcuts back on the desktop? Desktop games disappear from the library. If you import them again, their playtime, bookmarks and places on boards are back.",
   "{n} Verknüpfungen zurück auf den Desktop gelegt": "{n} shortcuts put back on the desktop",
   "{n} fehlgeschlagen: {error}": "{n} failed: {error}",
   "{n} Desktop-Verknüpfungen weggeräumt. Positionen sind gemerkt.": "{n} desktop shortcuts tidied away. Positions are remembered.",
@@ -312,8 +313,8 @@ export const en: Record<string, string> = {
   "Desktop": "Desktop",
   "Ordner öffnen": "Open folder",
   "Alles rückgängig machen": "Undo everything",
-  "Legt alle importierten Verknüpfungen zurück auf den Desktop und entfernt die Spiele aus der Bibliothek. Spiele aus den Launchern bleiben in der Bibliothek, nur ihre Verknüpfungen kommen zurück.":
-    "Puts all imported shortcuts back on the desktop and removes the games from the library. Launcher games stay in the library; only their shortcuts come back.",
+  "Legt alle importierten Verknüpfungen zurück auf den Desktop und nimmt die Spiele aus der Bibliothek, bis du sie wieder importierst. Spiele aus den Launchern bleiben in der Bibliothek, nur ihre Verknüpfungen kommen zurück.":
+    "Puts all imported shortcuts back on the desktop and takes the games out of the library until you import them again. Launcher games stay in the library; only their shortcuts come back.",
   "Alle zurück auf den Desktop": "Put everything back on the desktop",
   "Version {version}": "Version {version}",
 
@@ -604,7 +605,10 @@ export const en: Record<string, string> = {
   "Vor einem Update": "Before an update",
   "Von Hand": "Manual",
   "Vor dem Wiederherstellen": "Before restoring",
-  "Alle anzeigen ({n})": "Show all ({n})",
+  "Zuletzt am {date} · {size}": "Last on {date} · {size}",
+  "Noch keine": "None yet",
+  "Ältere ({n})": "Older ({n})",
+  "{kind}: ältere anzeigen": "{kind}: show older ones",
   "Sicherung vom {date} wiederherstellen": "Restore backup from {date}",
   "Bibliothek auf den Stand vom {date} zurücksetzen? Der jetzige Stand wird vorher gesichert.":
     "Reset the library to how it was on {date}? The current state is backed up first.",
@@ -615,8 +619,8 @@ export const en: Record<string, string> = {
   "Bitte erst das laufende Spiel beenden": "Please quit the running game first",
   "Die Bibliothek ist nicht geöffnet": "The library is not open",
   "Seit der Sicherung wurden Verknüpfungen verschoben": "Shortcuts were moved since the backup",
-  "Diese Spiele stehen in der Bibliothek, ihre Verknüpfung liegt aber nicht mehr im App-Ordner:":
-    "These games are in the library, but their shortcut is no longer in the app folder:",
+  "Diese Spiele stehen in der Bibliothek, ihre Verknüpfung liegt aber nicht mehr im App-Ordner. Liegt sie wieder auf dem Desktop, importiere sie von dort, dann gehört sie wieder zu ihrem Spiel:":
+    "These games are in the library, but their shortcut is no longer in the app folder. If it is back on the desktop, import it from there and it belongs to its game again:",
   "Verstanden": "Got it",
   "Die Bibliothek lässt sich nicht öffnen": "The library can't be opened",
   "Deine Daten sind nicht gelöscht. Du kannst es noch einmal versuchen oder eine Sicherung wiederherstellen. Die bisherige Datei bleibt dabei im Datenordner erhalten.":

@@ -99,7 +99,7 @@
     importing = true;
     try {
       const added = await api.importLauncherGames(picks);
-      for (const g of added) app.upsert(g);
+      await app.welcome(added);
       app.toast(t("{n} Spiele übernommen. Cover werden geladen …", { n: added.length }));
       if (tidyDesktopShortcuts()) await tidyDesktop();
       app.selectSource({ kind: "all" });

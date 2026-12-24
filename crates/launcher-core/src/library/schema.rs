@@ -153,4 +153,9 @@ BEGIN
     UPDATE games SET size_checked_at = NULL WHERE id = new.id;
 END;
 "#,
+    // 0.6: games whose shortcut went back to the desktop. They are kept out of
+    // sight, so the next import finds their playtime and places on boards.
+    r#"
+ALTER TABLE games ADD COLUMN away_since INTEGER;
+"#,
 ];

@@ -75,7 +75,7 @@
   {#if missing.length}
     <div class="note" role="status">
       <strong>{t("Seit der Sicherung wurden Verknüpfungen verschoben")}</strong>
-      <p>{t("Diese Spiele stehen in der Bibliothek, ihre Verknüpfung liegt aber nicht mehr im App-Ordner:")} {missing.join(", ")}</p>
+      <p>{t("Diese Spiele stehen in der Bibliothek, ihre Verknüpfung liegt aber nicht mehr im App-Ordner. Liegt sie wieder auf dem Desktop, importiere sie von dort, dann gehört sie wieder zu ihrem Spiel:")} {missing.join(", ")}</p>
       <button class="btn" onclick={() => (missing = [])}>{t("Verstanden")}</button>
     </div>
   {/if}

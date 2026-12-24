@@ -112,6 +112,15 @@ class AppState {
     else this.games = [...this.games, game];
   }
 
+  /** Games that came into the library. Those that were there before are back on
+   * their boards and in their collections, too. */
+  async welcome(games: Game[]) {
+    const boards = await api.listBoards();
+    for (const g of games) this.upsert(g);
+    this.boards = boards;
+    await this.reloadMeta();
+  }
+
   upsertAll(games: Game[]) {
     const fresh = new Map(games.map((g) => [g.id, g]));
     this.games = this.games.map((g) => fresh.get(g.id) ?? g);

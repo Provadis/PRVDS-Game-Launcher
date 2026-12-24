@@ -106,6 +106,47 @@ impl Library {
         Ok(())
     }
 
+    /// Takes a game out of the library whose shortcut went back to the desktop.
+    /// All that is known about it stays for the next import.
+    pub fn put_away(&self, id: i64) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE games SET away_since = ?2, journal_id = NULL, shortcut_path = '' WHERE id = ?1",
+            params![id, now()],
+        )?;
+        tx.execute(
+            "UPDATE sessions SET open = 0 WHERE game_id = ?1 AND open",
+            [id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Gives a game the shortcut that was imported for it, and brings it back
+    /// into the library if it was away. What the user set stays.
+    pub fn give_shortcut(&self, id: i64, shortcut: &NewGame) -> Result<Game> {
+        self.conn.execute(
+            "UPDATE games SET away_since = NULL, journal_id = ?2, original_path = ?3, \
+               shortcut_path = CASE source WHEN 'desktop' THEN ?4 ELSE shortcut_path END, \
+               launch_target = CASE source WHEN 'desktop' THEN ?5 ELSE launch_target END, \
+               platform_id = COALESCE(platform_id, ?6), \
+               install_dir = COALESCE(install_dir, ?7), \
+               process_exe = COALESCE(process_exe, ?8) \
+             WHERE id = ?1",
+            params![
+                id,
+                shortcut.journal_id,
+                shortcut.original_path,
+                shortcut.shortcut_path,
+                shortcut.launch_target,
+                shortcut.platform_id,
+                shortcut.install_dir,
+                shortcut.process_exe,
+            ],
+        )?;
+        self.game(id)
+    }
+
     /// Fills in store data a launcher knows and the game lacks (a desktop
     /// import without platform id, say). Never overwrites what is set, nor a
     /// service the user picked.
@@ -139,10 +180,12 @@ impl Library {
     pub fn import_found(&self, found: &[InstalledGame]) -> Result<Vec<(Game, bool)>> {
         let tx = self.conn.unchecked_transaction()?;
         let existing = self.games()?;
+        let away = self.away_games()?;
         let mut out = Vec::new();
         for f in found {
             let (target, args) = f.launch_parts();
-            let Some(known) = match_existing(f, &existing) else {
+            let back = || match_existing(f, &away);
+            let Some(known) = match_existing(f, &existing).or_else(back) else {
                 let added = self.add_game(&NewGame {
                     name: f.name.clone(),
                     platform: Some(f.platform),
@@ -158,6 +201,12 @@ impl Library {
                 out.push((added, true));
                 continue;
             };
+            // Its shortcut is on the desktop: from now on the launcher starts it.
+            self.conn.execute(
+                "UPDATE games SET away_since = NULL, source = 'connector', launch_target = ?2, \
+                 launch_args = ?3 WHERE id = ?1 AND away_since IS NOT NULL",
+                params![known.id, target, args],
+            )?;
             let mut game = self.fill_store_info(
                 known.id,
                 f.store(),
@@ -206,8 +255,17 @@ impl Library {
     }
 
     pub fn games(&self) -> Result<Vec<Game>> {
+        self.games_where("away_since IS NULL")
+    }
+
+    /// Games that were put back on the desktop, see [`Self::put_away`].
+    pub fn away_games(&self) -> Result<Vec<Game>> {
+        self.games_where("away_since IS NOT NULL")
+    }
+
+    fn games_where(&self, condition: &str) -> Result<Vec<Game>> {
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT {GAME_COLUMNS} FROM games ORDER BY name COLLATE NOCASE"
+            "SELECT {GAME_COLUMNS} FROM games WHERE {condition} ORDER BY name COLLATE NOCASE"
         ))?;
         let mut games: Vec<Game> = stmt
             .query_map([], game_from_row)?
@@ -318,6 +376,8 @@ impl Library {
             .query_map([id], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         self.conn.execute("DELETE FROM games WHERE id = ?1", [id])?;
+        // Its id may be given to a new game, which must not show up there.
+        self.forget_on_boards()?;
         Ok(files)
     }
 }

@@ -237,7 +237,8 @@ den Spieldetails selbst ein. Gezählt wird nur, solange der Launcher läuft, auc
 <summary><b>Wie bekomme ich meine Icons zurück auf den Desktop?</b></summary>
 
 Einzeln in den Spieldetails, oder alle zusammen in den Einstellungen mit „Alle zurück auf den Desktop“. Das solltest du
-auch tun, bevor du die App deinstallierst, denn die Verknüpfungen liegen in ihrem Datenordner.
+auch tun, bevor du die App deinstallierst, denn die Verknüpfungen liegen in ihrem Datenordner. Importierst du ein Spiel
+später wieder, sind Spielzeit, Bookmarks, Sammlungen und Plätze auf Boards wieder da.
 
 </details>
 
