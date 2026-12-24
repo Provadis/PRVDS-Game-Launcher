@@ -163,6 +163,12 @@ impl Backups {
         self.create(lib, Reason::Daily, now).map(Some)
     }
 
+    /// Paths of all backups.
+    pub(crate) fn files(&self) -> Vec<PathBuf> {
+        let names = self.list().into_iter();
+        names.map(|b| self.dir.join(b.name)).collect()
+    }
+
     /// Path of a listed backup. Refuses anything that is not a plain backup name.
     fn path_of(&self, name: &str) -> Result<PathBuf> {
         let path = self.dir.join(name);
@@ -236,6 +242,23 @@ pub fn set_aside(db: &Path, now: i64) -> Result<()> {
     Ok(())
 }
 
+/// Databases that were set aside, with the time.
+pub(crate) fn set_aside_files(db: &Path) -> Vec<(PathBuf, i64)> {
+    let stem = db.file_stem().unwrap_or_default().to_string_lossy();
+    let prefix = format!("{stem}.broken-");
+    let Some(entries) = db.parent().and_then(|d| fs::read_dir(d).ok()) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            let at = name.strip_prefix(&prefix)?.strip_suffix(".db")?;
+            Some((e.path(), at.parse().ok()?))
+        })
+        .collect()
+}
+
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut s = path.as_os_str().to_owned();
     s.push(suffix);
@@ -269,7 +292,7 @@ fn parse_name(name: &str) -> Option<(i64, Reason)> {
     Some((at.parse().ok()?, reason))
 }
 
-fn open_read_only(path: &Path) -> Result<Connection> {
+pub(crate) fn open_read_only(path: &Path) -> Result<Connection> {
     Ok(Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY,

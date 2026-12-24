@@ -6,7 +6,7 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::artwork::ArtKind;
-use crate::backup::{Backups, Reason};
+use crate::backup::{Backups, Reason, open_read_only};
 use crate::boards::{Board, BoardField, BoardLayout, normalize_background, normalize_fields};
 use crate::bookmarks::{Bookmark, BookmarkInput, BookmarkKind};
 use crate::connectors::{InstalledGame, match_existing};
@@ -265,6 +265,19 @@ fn game_from_row(row: &Row) -> rusqlite::Result<Game> {
     })
 }
 
+fn schema_version(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+}
+
+fn refuse_newer(version: i64) -> Result<()> {
+    if version > SCHEMA_VERSION {
+        return Err(Error::Other(
+            "Diese Bibliothek stammt aus einer neueren Version der App. Installiere die neueste Version oder stelle eine Sicherung wieder her.".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl Library {
     pub fn open(path: &Path) -> Result<Self> {
         Self::open_backed_up(path, None)
@@ -279,6 +292,12 @@ impl Library {
                 source,
             })?;
         }
+        // Read-only first, so a file this version can't use stays untouched.
+        if path.exists()
+            && let Ok(version) = open_read_only(path).and_then(|c| schema_version(&c))
+        {
+            refuse_newer(version)?;
+        }
         Self::init(Connection::open(path)?, backups)
     }
 
@@ -292,7 +311,8 @@ impl Library {
         if state != "ok" {
             return Err(Error::Other(format!("Datenbank beschädigt: {state}")));
         }
-        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let version = schema_version(&conn)?;
+        refuse_newer(version)?;
         if let Some(backups) = backups
             && (1..SCHEMA_VERSION).contains(&version)
         {
@@ -435,8 +455,9 @@ impl Library {
     /// Adds games found in launchers and folders. Games that are already there
     /// (e.g. from a desktop shortcut) only get missing store data filled in;
     /// those from a folder also take over the picked service and exe. The flag
-    /// says whether a game is new.
+    /// says whether a game is new. If one of them fails, none is added.
     pub fn import_found(&self, found: &[InstalledGame]) -> Result<Vec<(Game, bool)>> {
+        let tx = self.conn.unchecked_transaction()?;
         let existing = self.games()?;
         let mut out = Vec::new();
         for f in found {
@@ -479,10 +500,12 @@ impl Library {
                     platform: Some(f.platform),
                     ..Default::default()
                 };
-                game = self.update_game(game.id, &patch)?;
+                self.apply_patch(game.id, &patch)?;
+                game = self.game(game.id)?;
             }
             out.push((game, false));
         }
+        tx.commit()?;
         Ok(out)
     }
 
@@ -668,6 +691,14 @@ impl Library {
 
     pub fn update_game(&self, id: i64, p: &GamePatch) -> Result<Game> {
         let tx = self.conn.unchecked_transaction()?;
+        self.apply_patch(id, p)?;
+        tx.commit()?;
+        self.game(id)
+    }
+
+    /// Call within a transaction.
+    fn apply_patch(&self, id: i64, p: &GamePatch) -> Result<()> {
+        let tx = &self.conn;
         macro_rules! set {
             ($field:expr, $col:literal) => {
                 if let Some(v) = &$field {
@@ -713,8 +744,7 @@ impl Library {
         set!(p.launch_with_bookmarks, "launch_with_bookmarks");
         set!(p.status.map(Status::as_str), "status");
         set!(p.notes, "notes");
-        tx.commit()?;
-        self.game(id)
+        Ok(())
     }
 
     /// Deletes a game and returns its image files, which are no longer needed.
@@ -2028,5 +2058,47 @@ mod tests {
         let changed = lib.follow_folder_platform(&after, &before).unwrap();
         assert_eq!(changed[0].platform, Platform::Other);
         assert_eq!(changed[0].store_platform, None);
+    }
+
+    #[test]
+    fn refuses_a_library_from_a_newer_version() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("library.db");
+        drop(Library::open(&db).unwrap());
+        let newer = Connection::open(&db).unwrap();
+        newer.pragma_update(None, "user_version", 999).unwrap();
+        drop(newer);
+        let before = std::fs::read(&db).unwrap();
+        let error = Library::open(&db).err().unwrap().to_string();
+        assert!(error.contains("neueren Version"), "{error}");
+        assert_eq!(std::fs::read(&db).unwrap(), before);
+    }
+
+    #[test]
+    fn an_import_that_fails_adds_nothing() {
+        let lib = Library::open_in_memory().unwrap();
+        lib.conn
+            .execute_batch(
+                "CREATE TRIGGER fails BEFORE INSERT ON games WHEN new.name = 'Kaputt' \
+                 BEGIN SELECT RAISE(ABORT, 'nein'); END;",
+            )
+            .unwrap();
+        let find = |name: &str| InstalledGame {
+            platform: Platform::Steam,
+            store_platform: None,
+            platform_id: name.into(),
+            name: name.into(),
+            install_dir: None,
+            launch: crate::connectors::Launch::Url {
+                url: format!("steam://rungameid/{name}"),
+            },
+            process_exe: None,
+            exes: Vec::new(),
+        };
+        let found = ["Hades II", "Kaputt", "Valheim"].map(find);
+        assert!(lib.import_found(&found).is_err());
+        assert!(lib.games().unwrap().is_empty());
+        lib.conn.execute_batch("DROP TRIGGER fails").unwrap();
+        assert_eq!(lib.import_found(&found).unwrap().len(), 3);
     }
 }
