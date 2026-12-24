@@ -64,6 +64,13 @@ function backend({ games = [], lang = "de", answers = {}, errors = {} }: Start) 
   };
   const commands: Record<string, (a: any) => unknown> = {
     startup_problem: () => null,
+    get_settings: () => ({
+      version: "1.0.0",
+      keys: { steamgriddb: false, igdbClientId: false, igdbClientSecret: false },
+      dataDir: "C:\\Data",
+      shortcutsDir: "C:\\Data\\Shortcuts",
+      desktopDirs: [],
+    }),
     journal_notice: () => null,
     orphaned_shortcuts: () => state.orphans,
     get_prefs: () => state.prefs,

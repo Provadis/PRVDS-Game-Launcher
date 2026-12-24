@@ -4,11 +4,13 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
 
+use crate::artwork::image_extension;
 use crate::backup::{Backups, open_read_only, set_aside_files};
 use crate::boards::{BACKGROUND_EXTENSIONS, BoardLayout};
 use crate::error::{Error, IoContext, Result};
@@ -29,7 +31,7 @@ pub fn import(dir: &Path, src: &Path) -> Result<PathBuf> {
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if !BACKGROUND_EXTENSIONS.contains(&ext.as_str()) {
+    if !BACKGROUND_EXTENSIONS.contains(&ext.as_str()) || !holds(src, &ext)? {
         return Err(Error::Other(
             "Bitte ein Bild (JPG, PNG, WEBP, GIF) oder Video (MP4, WEBM) wählen".into(),
         ));
@@ -44,6 +46,18 @@ pub fn import(dir: &Path, src: &Path) -> Result<PathBuf> {
     let dest = dir.join(format!("{millis}.{ext}"));
     fs::copy(src, &dest).ctx(&dest)?;
     Ok(dest)
+}
+
+/// Whether a file's content is what its extension says: a picture or a video.
+fn holds(src: &Path, ext: &str) -> Result<bool> {
+    let mut start = Vec::new();
+    let file = fs::File::open(src).ctx(src)?;
+    file.take(64).read_to_end(&mut start).ctx(src)?;
+    Ok(match ext {
+        "mp4" => start.get(4..8) == Some(b"ftyp"),
+        "webm" => start.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]),
+        _ => image_extension(&start).is_ok(),
+    })
 }
 
 /// Background files that no board of `lib` uses, apart from recent ones.
@@ -119,6 +133,27 @@ mod tests {
     use super::*;
     use crate::backup::{Reason, set_aside};
     use crate::boards::BoardBackground;
+
+    #[test]
+    fn takes_only_pictures_and_videos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("backgrounds");
+        let import = |name: &str, bytes: &[u8]| {
+            let src = tmp.path().join(name);
+            fs::write(&src, bytes).unwrap();
+            import(&dir, &src).is_ok()
+        };
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+        assert!(import("a.png", png));
+        // Browsers go by the content as well.
+        assert!(import("b.jpg", png));
+        assert!(import("c.mp4", b"\0\0\0\x20ftypisom"));
+        assert!(import("d.webm", &[0x1A, 0x45, 0xDF, 0xA3, 1]));
+        assert!(!import("e.png", b"MZ\x90\0"));
+        assert!(!import("f.mp4", png));
+        assert!(!import("g.exe", png));
+        assert!(!import("h.png", b""));
+    }
 
     #[test]
     fn keeps_what_a_backup_still_needs() {

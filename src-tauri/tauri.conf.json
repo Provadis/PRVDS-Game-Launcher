@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost https: data:; media-src 'self' asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:",
+      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost https://*.steamstatic.com https://*.epicgames.com https://*.unrealengine.com https://epicgames-download1.akamaized.net https://images.igdb.com https://*.steamgriddb.com data:; media-src 'self' asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; font-src 'self' data:",
       "assetProtocol": {
         "enable": true,
         "scope": ["$DATA/PRVDS/GameLauncher/covers/**", "$DATA/PRVDS/GameLauncher/backgrounds/**"]

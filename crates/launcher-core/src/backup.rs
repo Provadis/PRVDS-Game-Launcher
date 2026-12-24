@@ -8,6 +8,7 @@
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
@@ -69,11 +70,16 @@ pub struct BackupInfo {
 
 pub struct Backups {
     dir: PathBuf,
+    /// One at a time, and none while one is being restored.
+    busy: Mutex<()>,
 }
 
 impl Backups {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: dir.into(),
+            busy: Mutex::default(),
+        }
     }
 
     pub fn dir(&self) -> &Path {
@@ -108,12 +114,28 @@ impl Backups {
         self.create_from(lib.conn(), reason, now)
     }
 
+    /// Like [`Self::create`], but reads the library's file itself, so the app
+    /// can go on using the library meanwhile.
+    pub fn create_beside(&self, db: &Path, reason: Reason, now: i64) -> Result<BackupInfo> {
+        let _busy = self.busy();
+        self.write(&open_read_only(db)?, reason, now)
+    }
+
     pub(crate) fn create_from(
         &self,
         conn: &Connection,
         reason: Reason,
         now: i64,
     ) -> Result<BackupInfo> {
+        let _busy = self.busy();
+        self.write(conn, reason, now)
+    }
+
+    fn busy(&self) -> MutexGuard<'_, ()> {
+        self.busy.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn write(&self, conn: &Connection, reason: Reason, now: i64) -> Result<BackupInfo> {
         fs::create_dir_all(&self.dir).ctx(&self.dir)?;
         let tmp = self.dir.join("backup.tmp");
         remove_if_there(&tmp)?;
@@ -142,8 +164,10 @@ impl Backups {
     }
 
     /// The daily backup: at most one per calendar day (UTC), and none if the
-    /// newest backup already holds the same data.
-    pub fn daily(&self, lib: &Library, now: i64) -> Result<Option<BackupInfo>> {
+    /// newest backup already holds the same data. Reads the library's file
+    /// itself, like [`Self::create_beside`].
+    pub fn daily(&self, db: &Path, now: i64) -> Result<Option<BackupInfo>> {
+        let _busy = self.busy();
         let all = self.list();
         let done_today = all.iter().any(|b| {
             b.reason == Reason::Daily && b.created_at.div_euclid(DAY) >= now.div_euclid(DAY)
@@ -151,16 +175,17 @@ impl Backups {
         if done_today {
             return Ok(None);
         }
+        let conn = open_read_only(db)?;
         if let Some(newest) = all.first() {
             // An unreadable backup counts as different.
             let same = open_read_only(&self.dir.join(&newest.name))
                 .and_then(|c| fingerprint(&c))
-                .is_ok_and(|old| fingerprint(lib.conn()).is_ok_and(|new| new == old));
+                .is_ok_and(|old| fingerprint(&conn).is_ok_and(|new| new == old));
             if same {
                 return Ok(None);
             }
         }
-        self.create(lib, Reason::Daily, now).map(Some)
+        self.write(&conn, Reason::Daily, now).map(Some)
     }
 
     /// Paths of all backups.
@@ -204,9 +229,10 @@ impl Backups {
     /// Replaces the library's contents with a backup. The current contents
     /// are backed up first; if anything fails, the library stays as it was.
     pub fn restore(&self, lib: &mut Library, name: &str, now: i64) -> Result<()> {
+        let _busy = self.busy();
         let ready = self.prepare(name)?;
         let result = self
-            .create(lib, Reason::Restore, now)
+            .write(lib.conn(), Reason::Restore, now)
             .and_then(|_| lib.replace_contents(&open_read_only(&ready)?));
         let _ = remove_with_wal(&ready);
         result
@@ -215,6 +241,7 @@ impl Backups {
     /// Puts a backup in place of a library that can't be opened. The broken
     /// files are kept next to it under another name.
     pub fn restore_over_broken(&self, db: &Path, name: &str, now: i64) -> Result<Library> {
+        let _busy = self.busy();
         let ready = self.prepare(name)?;
         set_aside(db, now)?;
         fs::rename(&ready, db).ctx(db)?;
@@ -421,7 +448,8 @@ mod tests {
         let main_file = fs::read(&db).unwrap();
         assert!(!main_file.windows(7).any(|w| w == b"Valheim"));
 
-        let saved = backups.create(&lib, Reason::Daily, 1).unwrap();
+        // Read while the library is still open.
+        let saved = backups.create_beside(&db, Reason::Daily, 1).unwrap();
         let copy = Library::open(&backups.dir.join(saved.name)).unwrap();
         assert_eq!(names(&copy), ["Valheim"]);
     }
@@ -431,16 +459,16 @@ mod tests {
         let (_tmp, db, backups) = setup();
         let lib = Library::open(&db).unwrap();
         let g = add(&lib, "Hades II");
-        assert!(backups.daily(&lib, 10 * DAY).unwrap().is_some());
+        assert!(backups.daily(&db, 10 * DAY).unwrap().is_some());
         add(&lib, "Valheim");
         // Same day.
-        assert!(backups.daily(&lib, 10 * DAY + 80_000).unwrap().is_none());
-        assert!(backups.daily(&lib, 11 * DAY).unwrap().is_some());
+        assert!(backups.daily(&db, 10 * DAY + 80_000).unwrap().is_none());
+        assert!(backups.daily(&db, 11 * DAY).unwrap().is_some());
         // Nothing but a look for new covers since.
         lib.set_art_checked(g.id, 99).unwrap();
-        assert!(backups.daily(&lib, 12 * DAY).unwrap().is_none());
+        assert!(backups.daily(&db, 12 * DAY).unwrap().is_none());
         lib.set_setting("lang", Some("en")).unwrap();
-        assert!(backups.daily(&lib, 12 * DAY).unwrap().is_some());
+        assert!(backups.daily(&db, 12 * DAY).unwrap().is_some());
     }
 
     #[test]

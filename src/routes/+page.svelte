@@ -87,6 +87,7 @@
       listen<{ name: string; error: string }>("bookmark-failed", (e) =>
         app.toast(t("„{name}“ konnte nicht geöffnet werden: {error}", e.payload), "error"),
       ),
+      listen<{ done: number; total: number }>("shortcut-progress", (e) => (app.progress = e.payload)),
       listen("explain-tray", () => (explainTray = true)),
       listen<TrackerEvent>("tracker", (e) => {
         const ev = e.payload;

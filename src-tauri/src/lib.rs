@@ -91,7 +91,7 @@ pub fn run() {
             commands::check_art,
             commands::set_art_from_url,
             commands::set_art_from_file,
-            commands::set_art_from_bytes,
+            commands::set_cover_from_bytes,
             commands::reload_art,
             commands::import_background,
             commands::refresh_metadata,

@@ -217,6 +217,9 @@ Bildauswahl stehen sie mit Quelle und Datum unter „Frühere Bilder“, ein Kli
 - API-Keys für SteamGridDB und IGDB landen in der Windows-Anmeldeinformationsverwaltung, nie in Dateien.
 - Die App ruft von sich aus nur diese Dienste auf: Steam (Cover und Infos), Epic (nur Bilder), SteamGridDB und IGDB
   (nur mit eigenem Key, IGDB meldet sich dafür bei Twitch an) sowie GitHub Releases (Update-Prüfung, lässt sich abschalten). Es gibt **keine Telemetrie**.
+- Um Cover und Infos zu finden, gehen Angaben zu deinen Spielen an diese Dienste: Steam bekommt bei Steam-Spielen die
+  Steam-ID des Spiels und bei allen anderen Spielen den **Namen**. Mit eigenem Key bekommen auch IGDB den Namen und
+  SteamGridDB die Steam-ID oder den Namen. Das gilt für jedes Spiel in der Bibliothek.
 - Auf dem öffentlichen Desktop (`C:\Users\Public\Desktop`) darf Windows ohne Admin-Rechte nichts löschen.
   Verknüpfungen von dort werden deshalb kopiert, und das Original bleibt liegen.
 

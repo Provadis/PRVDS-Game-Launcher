@@ -294,9 +294,20 @@ export interface ArtworkKeys {
   igdbClientSecret: string | null;
 }
 
+/** Which of them are stored. */
+export type KeysSet = Record<keyof ArtworkKeys, boolean>;
+
+export type KeyCheck = "valid" | "invalid" | "incomplete" | "unreachable";
+
+/** What each service says about its key; null without one. */
+export interface KeyChecks {
+  steamgriddb: KeyCheck | null;
+  igdb: KeyCheck | null;
+}
+
 export interface Settings {
   version: string;
-  keys: ArtworkKeys;
+  keys: KeysSet;
   dataDir: string;
   shortcutsDir: string;
   desktopDirs: string[];
@@ -366,7 +377,15 @@ export interface InstalledGame {
   exes: string[];
 }
 
+/** A found game to import. Corrections only count for games from a folder. */
+export interface LauncherPick {
+  id: string;
+  platform: Platform | null;
+  exe: string | null;
+}
+
 export interface LauncherCandidate {
+  id: string;
   game: InstalledGame;
   /** Library game it matches, if any. */
   existingId: number | null;

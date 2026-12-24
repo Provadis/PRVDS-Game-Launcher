@@ -23,7 +23,7 @@ pub fn spawn(app: AppHandle) {
             let state = app.state::<AppState>();
             if state.problem.lock().unwrap().is_none() {
                 // A failed one is tried again in an hour.
-                let made = state.backups.daily(&state.lib.lock().unwrap(), now());
+                let made = state.backups.daily(&state.library_path(), now());
                 if let Err(e) = made {
                     log::error!("Tägliche Sicherung fehlgeschlagen: {e}");
                 }
@@ -45,10 +45,9 @@ pub async fn create_backup(app: AppHandle) -> CmdResult<BackupInfo> {
         if state.problem.lock().unwrap().is_some() {
             return Err("Die Bibliothek ist nicht geöffnet".into());
         }
-        let lib = state.lib.lock().unwrap();
         state
             .backups
-            .create(&lib, Reason::Manual, now())
+            .create_beside(&state.library_path(), Reason::Manual, now())
             .map_err(err)
     })
     .await

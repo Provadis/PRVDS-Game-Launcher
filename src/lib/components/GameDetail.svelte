@@ -27,6 +27,7 @@
   let picker = $state<ArtKind | null>(null);
   let dropping = $state(false);
   let refreshing = $state(false);
+  let leaving = $state(false);
   let hero = $derived(game?.heroPath ? convertFileSrc(game.heroPath) : null);
   let colors = $derived(placeholderColors(game?.name ?? ""));
   let backLabel = $derived.by(() => {
@@ -58,9 +59,13 @@
     dropping = false;
     const file = Array.from(e.dataTransfer?.files ?? []).find((f) => /\.(png|jpe?g|webp|gif)$/i.test(f.name));
     if (!file || !game) return;
+    // Not even read if it is too large.
+    if (file.size > 25 * 1024 * 1024) {
+      app.error("Das Bild ist größer als 25 MB");
+      return;
+    }
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      app.upsert(await api.setArtFromBytes(game.id, "cover", file.name, bytes));
+      app.upsert(await api.setCoverFromBytes(game.id, new Uint8Array(await file.arrayBuffer())));
       app.toast(t("Cover übernommen"));
     } catch (err) {
       app.error(err);
@@ -104,6 +109,7 @@
   }
 
   async function remove(game: Game, withoutShortcut = false) {
+    leaving = true;
     try {
       await api.removeGame(game.id, withoutShortcut);
       app.remove(game.id);
@@ -111,6 +117,8 @@
       app.toast(t("„{name}“ entfernt", { name: game.name }));
     } catch (e) {
       app.error(e);
+    } finally {
+      leaving = false;
     }
   }
 
@@ -136,6 +144,7 @@
       return;
     }
     if (!confirm(t("„{name}“ zurück auf den Desktop legen und aus der Bibliothek entfernen?", { name: game.name }) + bookmarksGone)) return;
+    leaving = true;
     try {
       const path = await api.undoImport(game.id);
       app.remove(game.id);
@@ -143,6 +152,8 @@
       app.toast(t("Verknüpfung wiederhergestellt: {path}", { path }));
     } catch (e) {
       app.error(e);
+    } finally {
+      leaving = false;
     }
   }
 </script>
@@ -236,7 +247,7 @@
                 <button role="menuitem" onclick={() => patch({ hidden: !game.hidden })}>
                   <Icon name={game.hidden ? "eye" : "eyeOff"} />{game.hidden ? t("Wieder anzeigen") : t("Verstecken")}
                 </button>
-                <button role="menuitem" class="danger" onclick={undo}>
+                <button role="menuitem" class="danger" disabled={leaving} onclick={undo}>
                   <Icon name={game.source === "desktop" && game.journalId ? "undo" : "trash"} />{game.source === "desktop" && game.journalId ? t("Zurück auf den Desktop") : t("Aus Bibliothek entfernen")}
                 </button>
               </div>

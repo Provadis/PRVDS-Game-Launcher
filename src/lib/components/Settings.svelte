@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { api } from "#lib/api.ts";
   import { app } from "#lib/state.svelte.ts";
-  import type { Settings, UpdateChannel, UpdateCheck } from "#lib/types.ts";
+  import type { KeyCheck, KeyChecks, Settings, UpdateChannel, UpdateCheck } from "#lib/types.ts";
   import { autoCheckUpdates, setAutoCheckUpdates, setUpdateChannel, updateChannel } from "#lib/updates.ts";
   import { setSyncLaunchersOnStart, setTidyDesktopShortcuts, syncLaunchersOnStart, tidyDesktop, tidyDesktopShortcuts } from "#lib/launchers.ts";
   import { autoUpdateArt, setAutoUpdateArt } from "#lib/artwork.ts";
@@ -15,11 +15,14 @@
   import Backups from "./Backups.svelte";
   import { suggestions as daily } from "#lib/suggestions.svelte.ts";
   import Icon from "./Icon.svelte";
+  import KeyInput from "./KeyInput.svelte";
 
   let settings = $state<Settings | null>(null);
-  let sgdb = $state("");
-  let igdbId = $state("");
-  let igdbSecret = $state("");
+  // Null keeps the stored key, an empty text removes it.
+  let sgdb = $state<string | null>(null);
+  let igdbId = $state<string | null>(null);
+  let igdbSecret = $state<string | null>(null);
+  let checks = $state<KeyChecks | null>(null);
   let saving = $state(false);
   let restoring = $state(false);
   let channel = $state<UpdateChannel>(updateChannel());
@@ -31,9 +34,6 @@
   onMount(async () => {
     try {
       settings = await api.getSettings();
-      sgdb = settings.keys.steamgriddb ?? "";
-      igdbId = settings.keys.igdbClientId ?? "";
-      igdbSecret = settings.keys.igdbClientSecret ?? "";
     } catch (e) {
       app.error(e);
     }
@@ -43,16 +43,27 @@
     e.preventDefault();
     saving = true;
     try {
-      await api.saveKeys({
-        steamgriddb: sgdb.trim() || null,
-        igdbClientId: igdbId.trim() || null,
-        igdbClientSecret: igdbSecret.trim() || null,
-      });
+      checks = await api.saveKeys({ steamgriddb: sgdb, igdbClientId: igdbId, igdbClientSecret: igdbSecret });
+      sgdb = igdbId = igdbSecret = null;
+      settings = await api.getSettings();
       app.toast(t("API-Keys gespeichert"));
     } catch (err) {
       app.error(err);
     } finally {
       saving = false;
+    }
+  }
+
+  function checkText(check: KeyCheck): string {
+    switch (check) {
+      case "valid":
+        return t("Key funktioniert");
+      case "invalid":
+        return t("Key ungültig. Bitte prüfen und neu eintragen.");
+      case "incomplete":
+        return t("Client-ID und Client-Secret werden beide gebraucht.");
+      case "unreachable":
+        return t("Dienst nicht erreichbar. Der Key ist gespeichert, aber nicht geprüft.");
     }
   }
 
@@ -128,6 +139,7 @@
   async function restoreAll() {
     if (!confirm(t("Wirklich ALLE Verknüpfungen zurück auf den Desktop legen? Desktop-Spiele werden dabei samt ihren Bookmarks aus der Bibliothek entfernt."))) return;
     restoring = true;
+    app.progress = null;
     // Otherwise the next start would tidy the launcher shortcuts away again.
     tidy = false;
     setTidyDesktopShortcuts(false);
@@ -226,20 +238,20 @@
     <p class="muted">
       {t("Ohne Key gibt es die offiziellen Store-Bilder: von Steam, von Epic (aus dem installierten Epic Launcher) und für Spiele anderer Launcher, die es auch auf Steam gibt. Für den Rest liefert IGDB die offizielle Box-Art samt Genre, Entwickler und Erscheinungsjahr, SteamGridDB springt ein, wo sonst nichts gefunden wird. Die Keys werden in der Windows-Anmeldeinformationsverwaltung gespeichert.")}
     </p>
-    <label>
-      <span>{t("SteamGridDB API-Key")}</span>
-      <input class="input" type="password" autocomplete="off" bind:value={sgdb} placeholder={t("Key von {site}", { site: "steamgriddb.com/profile/preferences/api" })} />
-    </label>
-    <div class="two">
-      <label>
-        <span>{t("IGDB Client-ID (Twitch)")}</span>
-        <input class="input" autocomplete="off" bind:value={igdbId} placeholder={t("aus {site}", { site: "dev.twitch.tv/console" })} />
-      </label>
-      <label>
-        <span>{t("IGDB Client-Secret")}</span>
-        <input class="input" type="password" autocomplete="off" bind:value={igdbSecret} />
-      </label>
-    </div>
+    {#if settings}
+      <KeyInput label={t("SteamGridDB API-Key")} stored={settings.keys.steamgriddb} bind:value={sgdb} placeholder={t("Key von {site}", { site: "steamgriddb.com/profile/preferences/api" })} />
+      <div class="two">
+        <KeyInput label={t("IGDB Client-ID (Twitch)")} stored={settings.keys.igdbClientId} bind:value={igdbId} placeholder={t("aus {site}", { site: "dev.twitch.tv/console" })} />
+        <KeyInput label={t("IGDB Client-Secret")} stored={settings.keys.igdbClientSecret} bind:value={igdbSecret} />
+      </div>
+    {/if}
+    {#if checks?.steamgriddb || checks?.igdb}
+      <ul class="checks" role="status">
+        {#each [["SteamGridDB", checks.steamgriddb], ["IGDB", checks.igdb]] as const as [service, check] (service)}
+          {#if check}<li class:bad={check !== "valid"}>{service}: {checkText(check)}</li>{/if}
+        {/each}
+      </ul>
+    {/if}
     <label class="check">
       <input type="checkbox" bind:checked={autoArt} onchange={() => setAutoUpdateArt(autoArt)} />
       <span>{t("Neue Cover aus den Stores automatisch übernehmen")}</span>
@@ -351,7 +363,7 @@
     <h2>{t("Alles rückgängig machen")}</h2>
     <p class="muted">{t("Legt alle importierten Verknüpfungen zurück auf den Desktop und entfernt die Spiele aus der Bibliothek. Spiele aus den Launchern bleiben in der Bibliothek, nur ihre Verknüpfungen kommen zurück.")}</p>
     <div class="row">
-      <button class="btn danger" onclick={restoreAll} disabled={restoring}><Icon name="undo" size={16} />{t("Alle zurück auf den Desktop")}</button>
+      <button class="btn danger" onclick={restoreAll} disabled={restoring}><Icon name="undo" size={16} />{restoring ? (app.progress ? t("{done} von {total} zurückgelegt …", { ...app.progress }) : t("Wird zurückgelegt …")) : t("Alle zurück auf den Desktop")}</button>
     </div>
   </section>
 
@@ -427,6 +439,16 @@
     align-items: center;
     gap: 10px;
     color: var(--text);
+  }
+  .checks {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  .checks .bad {
+    color: var(--danger);
   }
   .notes {
     white-space: pre-line;

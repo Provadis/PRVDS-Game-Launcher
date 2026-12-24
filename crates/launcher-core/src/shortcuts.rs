@@ -165,14 +165,19 @@ impl Shortcuts<'_> {
     }
 
     /// Puts back the shortcuts of all games, and those without a game.
-    pub fn put_back_all(&self) -> Result<(Vec<PutBack>, Vec<Failure>)> {
+    /// `progress` hears how many of how many are done.
+    pub fn put_back_all(
+        &self,
+        mut progress: impl FnMut(usize, usize),
+    ) -> Result<(Vec<PutBack>, Vec<Failure>)> {
         let mut back = Vec::new();
         let mut failed = Vec::new();
-        let games = self.lib().games()?;
+        let mut games = self.lib().games()?;
+        games.retain(|g| g.journal_id.is_some());
+        let orphans = self.differences()?.unused;
+        let total = games.len() + orphans.len();
         for g in games {
-            if g.journal_id.is_none() {
-                continue;
-            }
+            progress(back.len() + failed.len(), total);
             match self.put_back(g.id) {
                 Ok(b) => back.push(b),
                 Err(e) => failed.push(Failure {
@@ -181,7 +186,8 @@ impl Shortcuts<'_> {
                 }),
             }
         }
-        for orphan in self.differences()?.unused {
+        for orphan in orphans {
+            progress(back.len() + failed.len(), total);
             match self.put_back_orphan(&orphan.id) {
                 Ok(b) => back.push(b),
                 Err(e) => failed.push(Failure {
@@ -482,7 +488,10 @@ mod tests {
 
         s.shortcuts().adopt(&unused[0].id).unwrap();
         assert_eq!(s.names(), ["Valheim"]);
-        let (back, failed) = s.shortcuts().put_back_all().unwrap();
+        let mut seen = Vec::new();
+        let progress = |done, total| seen.push((done, total));
+        let (back, failed) = s.shortcuts().put_back_all(progress).unwrap();
+        assert_eq!(seen, [(0, 2), (1, 2)]);
         assert_eq!((back.len(), failed.len()), (2, 0));
         assert!(paths.iter().all(|p| p.exists()) && s.names().is_empty());
     }
