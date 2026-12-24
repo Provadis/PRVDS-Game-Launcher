@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
+  import { t } from "#lib/i18n.svelte.ts";
   import { untrack } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { api } from "$lib/api";
-  import { app } from "$lib/state.svelte";
-  import { platformLabel, PLATFORMS, type Game, type Platform } from "$lib/types";
+  import { api } from "#lib/api.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import { platformLabel, PLATFORMS, type Game, type Platform } from "#lib/types.ts";
 
   let { game }: { game: Game } = $props();
   // Editable copies; the detail page is re-created per game.

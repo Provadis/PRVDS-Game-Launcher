@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
+  import { t } from "#lib/i18n.svelte.ts";
   import { onMount } from "svelte";
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { api } from "$lib/api";
-  import { formatDate } from "$lib/format";
-  import { app } from "$lib/state.svelte";
-  import type { ArtHistory, ArtKind, ArtOption, ArtVersion, Game } from "$lib/types";
+  import { api } from "#lib/api.ts";
+  import { formatDate } from "#lib/format.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import type { ArtHistory, ArtKind, ArtOption, ArtVersion, Game } from "#lib/types.ts";
   import Icon from "./Icon.svelte";
 
   let { game, kind, onclose }: { game: Game; kind: ArtKind; onclose: () => void } = $props();

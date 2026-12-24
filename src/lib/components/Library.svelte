@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { t } from "$lib/i18n.svelte";
-  import { api } from "$lib/api";
-  import { app } from "$lib/state.svelte";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { api } from "#lib/api.ts";
+  import { app } from "#lib/state.svelte.ts";
   import NameDialog from "./NameDialog.svelte";
   import GameGrid from "./GameGrid.svelte";
   import GameList from "./GameList.svelte";
   import Icon from "./Icon.svelte";
-  import { selection } from "$lib/selection.svelte";
+  import { selection } from "#lib/selection.svelte.ts";
   import BulkBar from "./BulkBar.svelte";
   import Stage from "./Stage.svelte";
   import Toolbar from "./Toolbar.svelte";

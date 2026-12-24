@@ -1,9 +1,9 @@
 <script lang="ts">
   // Offers a way back for shortcuts in the app folder that belong to no game.
-  import { api } from "$lib/api";
-  import { t } from "$lib/i18n.svelte";
-  import { app } from "$lib/state.svelte";
-  import type { Orphan } from "$lib/types";
+  import { api } from "#lib/api.ts";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import type { Orphan } from "#lib/types.ts";
   import Icon from "./Icon.svelte";
 
   let busy = $state(false);

@@ -1,11 +1,11 @@
 <script lang="ts">
   // Shown instead of the app when the library can't be opened.
   import { onMount } from "svelte";
-  import { api } from "$lib/api";
-  import { formatDateTime } from "$lib/format";
-  import { t } from "$lib/i18n.svelte";
-  import { app } from "$lib/state.svelte";
-  import type { BackupInfo } from "$lib/types";
+  import { api } from "#lib/api.ts";
+  import { formatDateTime } from "#lib/format.ts";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import type { BackupInfo } from "#lib/types.ts";
   import BackupList from "./BackupList.svelte";
   import Icon from "./Icon.svelte";
 

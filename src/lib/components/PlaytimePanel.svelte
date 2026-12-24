@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { locale, t } from "$lib/i18n.svelte";
-  import { api } from "$lib/api";
-  import { app } from "$lib/state.svelte";
-  import { dailyPlaytime, formatDuration, formatPlaytime, formatSessionRange } from "$lib/format";
-  import type { Game, Session } from "$lib/types";
+  import { locale, t } from "#lib/i18n.svelte.ts";
+  import { api } from "#lib/api.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import { dailyPlaytime, formatDuration, formatPlaytime, formatSessionRange } from "#lib/format.ts";
+  import type { Game, Session } from "#lib/types.ts";
 
   let { game }: { game: Game } = $props();
   let sessions = $state<Session[]>([]);

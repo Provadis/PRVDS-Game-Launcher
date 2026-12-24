@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api } from "$lib/api";
-  import { formatDateTime } from "$lib/format";
-  import { reloadLang, t } from "$lib/i18n.svelte";
-  import { loadPrefs } from "$lib/prefs";
-  import { app } from "$lib/state.svelte";
-  import type { BackupInfo } from "$lib/types";
+  import { api } from "#lib/api.ts";
+  import { formatDateTime } from "#lib/format.ts";
+  import { reloadLang, t } from "#lib/i18n.svelte.ts";
+  import { loadPrefs } from "#lib/prefs.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import type { BackupInfo } from "#lib/types.ts";
   import BackupList from "./BackupList.svelte";
   import Icon from "./Icon.svelte";
 

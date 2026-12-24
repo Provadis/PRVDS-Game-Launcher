@@ -1,9 +1,9 @@
 <script lang="ts">
   // Shown the first time the window is closed, before it goes to the tray.
-  import { api } from "$lib/api";
-  import { t } from "$lib/i18n.svelte";
-  import { writePref } from "$lib/prefs";
-  import { app } from "$lib/state.svelte";
+  import { api } from "#lib/api.ts";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { writePref } from "#lib/prefs.ts";
+  import { app } from "#lib/state.svelte.ts";
 
   let { onclose }: { onclose: () => void } = $props();
 

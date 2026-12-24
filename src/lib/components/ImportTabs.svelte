@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
-  import { app } from "$lib/state.svelte";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { app } from "#lib/state.svelte.ts";
 
   let { current }: { current: "desktop" | "launchers" } = $props();
 </script>

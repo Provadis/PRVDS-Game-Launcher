@@ -2,10 +2,10 @@
   // "What should I play today?": covers rush past and stop at one game.
   import { onMount, tick } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
-  import { api } from "$lib/api";
-  import { t } from "$lib/i18n.svelte";
-  import { app } from "$lib/state.svelte";
-  import { emptyQuery, type Game } from "$lib/types";
+  import { api } from "#lib/api.ts";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import { emptyQuery, type Game } from "#lib/types.ts";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
 

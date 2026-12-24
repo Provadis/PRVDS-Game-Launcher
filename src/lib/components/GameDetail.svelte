@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
+  import { t } from "#lib/i18n.svelte.ts";
   import { convertFileSrc } from "@tauri-apps/api/core";
-  import { api } from "$lib/api";
-  import { app } from "$lib/state.svelte";
-  import { formatPlaytime, formatSize, placeholderColors, relativeDay } from "$lib/format";
-  import { coverAccent } from "$lib/theme.svelte";
-  import { platformLabel, type ArtKind, type Game, type GamePatch } from "$lib/types";
+  import { api } from "#lib/api.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import { formatPlaytime, formatSize, placeholderColors, relativeDay } from "#lib/format.ts";
+  import { coverAccent } from "#lib/theme.svelte.ts";
+  import { platformLabel, type ArtKind, type Game, type GamePatch } from "#lib/types.ts";
   import ArtPicker from "./ArtPicker.svelte";
   import BookmarksPanel from "./BookmarksPanel.svelte";
   import CollectionsPanel from "./CollectionsPanel.svelte";

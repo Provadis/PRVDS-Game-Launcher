@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import { t } from "$lib/i18n.svelte";
-  import { api } from "$lib/api";
-  import { app } from "$lib/state.svelte";
-  import { STATUSES, type Game, type Status } from "$lib/types";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { api } from "#lib/api.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import { STATUSES, type Game, type Status } from "#lib/types.ts";
   import Icon from "./Icon.svelte";
 
   // One panel per game: the page renews it when another game is opened.

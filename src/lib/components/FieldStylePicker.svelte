@@ -1,7 +1,7 @@
 <script lang="ts">
   // Picks the style of a board's field; the field shows it at once.
-  import { t } from "$lib/i18n.svelte";
-  import { FIELD_STYLES, type BoardField } from "$lib/types";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { FIELD_STYLES, type BoardField } from "#lib/types.ts";
 
   let { field, onall, onclose }: { field: BoardField; onall: () => void; onclose: () => void } = $props();
 

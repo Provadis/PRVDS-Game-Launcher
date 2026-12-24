@@ -4,8 +4,8 @@
   // blurred and darkened. So fading only changes the opacity, and nothing
   // large stays in memory.
   import { convertFileSrc } from "@tauri-apps/api/core";
-  import { auraOf, rgba } from "$lib/aura";
-  import type { Game } from "$lib/types";
+  import { auraOf, rgba } from "#lib/aura.ts";
+  import type { Game } from "#lib/types.ts";
 
   let {
     game,

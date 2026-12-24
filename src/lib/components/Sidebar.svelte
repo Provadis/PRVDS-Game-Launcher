@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
-  import { homeBoardId, setHomeBoard } from "$lib/home";
-  import { api } from "$lib/api";
-  import { app, type Source } from "$lib/state.svelte";
-  import { GAMES_MIME, selection } from "$lib/selection.svelte";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { homeBoardId, setHomeBoard } from "#lib/home.ts";
+  import { api } from "#lib/api.ts";
+  import { app, type Source } from "#lib/state.svelte.ts";
+  import { GAMES_MIME, selection } from "#lib/selection.svelte.ts";
   import Icon from "./Icon.svelte";
   import NameDialog from "./NameDialog.svelte";
 

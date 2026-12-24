@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
-  import { app } from "$lib/state.svelte";
-  import { platformLabel, type Game } from "$lib/types";
-  import { relativeDay } from "$lib/format";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import { platformLabel, type Game } from "#lib/types.ts";
+  import { relativeDay } from "#lib/format.ts";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
 

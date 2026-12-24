@@ -1,9 +1,9 @@
 <script lang="ts">
   // For the mouse only: with the keyboard, the "select" button makes the
   // games themselves markable.
-  import { t } from "$lib/i18n.svelte";
-  import { selection } from "$lib/selection.svelte";
-  import type { Game } from "$lib/types";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { selection } from "#lib/selection.svelte.ts";
+  import type { Game } from "#lib/types.ts";
   import Icon from "./Icon.svelte";
 
   let { game }: { game: Game } = $props();

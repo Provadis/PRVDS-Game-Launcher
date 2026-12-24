@@ -1,16 +1,16 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
+  import { t } from "#lib/i18n.svelte.ts";
   import { onDestroy, untrack } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import { fade } from "svelte/transition";
-  import { api } from "$lib/api";
-  import { app } from "$lib/state.svelte";
-  import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, bandFormat, sizesFor, statusLabel, type Board, type BoardField, type BoardSlot, type Flow, type Format, type Game, type TileSize } from "$lib/types";
-  import { formatPlaytime, playedLine } from "$lib/format";
-  import { auraOf, boardAuraOn, fieldWash, rgba, vivid } from "$lib/aura";
-  import { UndoSteps } from "$lib/undo.svelte";
-  import { area, dropSpot, gamesOf, group, release, resizeIn, replaceAt, span, swapInto, type Spot } from "$lib/tiles";
-  import { ARRANGE, arrange, guides, snapMove, type Arrange, type Line } from "$lib/align";
+  import { api } from "#lib/api.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import { MAX_FIELD_COLS, MAX_FIELD_ROWS, STATUSES, bandFormat, sizesFor, statusLabel, type Board, type BoardField, type BoardSlot, type Flow, type Format, type Game, type TileSize } from "#lib/types.ts";
+  import { formatPlaytime, playedLine } from "#lib/format.ts";
+  import { auraOf, boardAuraOn, fieldWash, rgba, vivid } from "#lib/aura.ts";
+  import { UndoSteps } from "#lib/undo.svelte.ts";
+  import { area, dropSpot, gamesOf, group, release, resizeIn, replaceAt, span, swapInto, type Spot } from "#lib/tiles.ts";
+  import { ARRANGE, arrange, guides, snapMove, type Arrange, type Line } from "#lib/align.ts";
   import Band from "./Band.svelte";
   import BackgroundPicker from "./BackgroundPicker.svelte";
   import BoardBackdrop from "./BoardBackdrop.svelte";

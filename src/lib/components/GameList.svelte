@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
-  import { app } from "$lib/state.svelte";
-  import { formatBytes, formatPlaytime, relativeDay } from "$lib/format";
-  import { platformLabel, type Game } from "$lib/types";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import { formatBytes, formatPlaytime, relativeDay } from "#lib/format.ts";
+  import { platformLabel, type Game } from "#lib/types.ts";
   import Cover from "./Cover.svelte";
-  import { dragGames, selection } from "$lib/selection.svelte";
+  import { dragGames, selection } from "#lib/selection.svelte.ts";
   import SelectBox from "./SelectBox.svelte";
   import StatusIcon from "./StatusIcon.svelte";
 

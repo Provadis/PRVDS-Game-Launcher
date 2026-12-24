@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
+  import { t } from "#lib/i18n.svelte.ts";
   import { onMount } from "svelte";
-  import { api } from "$lib/api";
-  import { app } from "$lib/state.svelte";
-  import { placeholderColors } from "$lib/format";
-  import { platformLabel, type Candidate } from "$lib/types";
+  import { api } from "#lib/api.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import { placeholderColors } from "#lib/format.ts";
+  import { platformLabel, type Candidate } from "#lib/types.ts";
   import Icon from "./Icon.svelte";
   import ImportTabs from "./ImportTabs.svelte";
   import "./wizard.css";

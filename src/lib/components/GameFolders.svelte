@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { api } from "$lib/api";
-  import { app } from "$lib/state.svelte";
-  import { t } from "$lib/i18n.svelte";
-  import { platformLabel, PLATFORMS, type FolderStatus, type Platform } from "$lib/types";
+  import { api } from "#lib/api.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { platformLabel, PLATFORMS, type FolderStatus, type Platform } from "#lib/types.ts";
   import Icon from "./Icon.svelte";
 
   let folders = $state<FolderStatus[]>([]);

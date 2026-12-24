@@ -4,9 +4,9 @@
   // unseen. Only a transform changes.
   import type { Snippet } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
-  import { attention } from "$lib/attention.svelte";
-  import { t } from "$lib/i18n.svelte";
-  import type { Game } from "$lib/types";
+  import { attention } from "#lib/attention.svelte.ts";
+  import { t } from "#lib/i18n.svelte.ts";
+  import type { Game } from "#lib/types.ts";
   import Icon from "./Icon.svelte";
 
   let {

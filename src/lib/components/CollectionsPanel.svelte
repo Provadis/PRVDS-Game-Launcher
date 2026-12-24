@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
-  import { api } from "$lib/api";
-  import { app } from "$lib/state.svelte";
-  import type { Game } from "$lib/types";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { api } from "#lib/api.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import type { Game } from "#lib/types.ts";
   import Icon from "./Icon.svelte";
 
   let { game }: { game: Game } = $props();

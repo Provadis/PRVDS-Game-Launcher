@@ -3,9 +3,9 @@
   // or with its arrows. Lies over the tile, which draws the game itself.
   import { convertFileSrc } from "@tauri-apps/api/core";
   import { prefersReducedMotion } from "svelte/motion";
-  import { attention } from "$lib/attention.svelte";
-  import { t } from "$lib/i18n.svelte";
-  import type { Game } from "$lib/types";
+  import { attention } from "#lib/attention.svelte.ts";
+  import { t } from "#lib/i18n.svelte.ts";
+  import type { Game } from "#lib/types.ts";
   import Icon from "./Icon.svelte";
 
   let {
