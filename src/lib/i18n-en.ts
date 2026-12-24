@@ -618,8 +618,6 @@ export const en: Record<string, string> = {
   "Seit der Sicherung wurden Verknüpfungen verschoben": "Shortcuts were moved since the backup",
   "Diese Spiele stehen in der Bibliothek, ihre Verknüpfung liegt aber nicht mehr im App-Ordner:":
     "These games are in the library, but their shortcut is no longer in the app folder:",
-  "Diese Verknüpfungen liegen im App-Ordner, gehören aber zu keinem Spiel in der Bibliothek:":
-    "These shortcuts are in the app folder, but belong to no game in the library:",
   "Verstanden": "Got it",
   "Die Bibliothek lässt sich nicht öffnen": "The library can't be opened",
   "Deine Daten sind nicht gelöscht. Du kannst es noch einmal versuchen oder eine Sicherung wiederherstellen. Die bisherige Datei bleibt dabei im Datenordner erhalten.":
@@ -664,4 +662,19 @@ export const en: Record<string, string> = {
     "The import log was damaged and has been rebuilt from the library. Remembered icon positions are lost, your shortcuts are still there.",
   "Das Import-Protokoll lässt sich nicht lesen. Importieren und Zurücklegen funktionieren deshalb gerade nicht. Einzelheiten stehen im Log.":
     "The import log can't be read, so importing and putting shortcuts back won't work right now. Details are in the log file.",
+  // Shortcuts without a game
+  "Verknüpfungen ohne Spiel gefunden": "Found shortcuts without a game",
+  "Diese Verknüpfungen liegen im App-Ordner, gehören aber zu keinem Spiel in der Bibliothek. Du kannst sie wieder aufnehmen oder zurück auf den Desktop legen.":
+    "These shortcuts are in the app folder but belong to no game in the library. You can take them back in or put them back on the desktop.",
+  "In die Bibliothek": "To the library",
+  "Auf den Desktop": "To the desktop",
+  "{name}: In die Bibliothek": "{name}: to the library",
+  "{name}: Auf den Desktop": "{name}: to the desktop",
+  "Alle auf den Desktop": "All to the desktop",
+  "Alle wieder aufnehmen": "Take all back in",
+  "„{name}“ wieder in die Bibliothek aufgenommen": "“{name}” is back in the library",
+  "{n} Spiele wieder in die Bibliothek aufgenommen": "{n} games are back in the library",
+  "Die Verknüpfung von „{name}“ fehlt im App-Ordner und kann nicht zurück auf den Desktop. Trotzdem aus der Bibliothek entfernen? Spielzeit und Tags gehen verloren.":
+    "The shortcut of “{name}” is missing from the app folder and can't go back to the desktop. Remove the game from the library anyway? Playtime and tags will be lost.",
+  "Später": "Later",
 };

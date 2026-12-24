@@ -49,6 +49,9 @@
     frame = 0;
     active = false;
   }
+
+  // The cover may go while it still leans, e.g. when it opens a game.
+  $effect(() => () => cancelAnimationFrame(frame));
 </script>
 
 <div class="tilt" class:active={active && !still} class:still role="presentation" bind:this={root} style="--zoom: {zoom}; --radius: {radius}px" onpointermove={move} onpointerleave={leave}>

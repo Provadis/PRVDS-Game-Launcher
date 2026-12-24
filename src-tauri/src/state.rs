@@ -10,6 +10,7 @@ use launcher_core::library::Library;
 use launcher_core::playtime::Tracker;
 use launcher_core::scanner;
 use launcher_core::secrets::SecretStore;
+use launcher_core::shortcuts::Shortcuts;
 
 /// What the user should know about the import journal after the start.
 #[derive(Debug, Clone, Copy, serde::Serialize)]
@@ -97,6 +98,13 @@ impl AppState {
 
     pub fn library_path(&self) -> PathBuf {
         self.data_dir.join("library.db")
+    }
+
+    pub fn shortcuts(&self) -> Shortcuts<'_> {
+        Shortcuts {
+            importer: &self.importer,
+            covers: self.covers(),
+        }
     }
 
     pub fn covers(&self) -> CoverStore<'_> {

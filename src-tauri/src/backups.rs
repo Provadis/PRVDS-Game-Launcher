@@ -4,11 +4,10 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use launcher_core::backup::{
-    BackupInfo, Reason, ShortcutDifferences, set_aside, shortcut_differences,
-};
+use launcher_core::backup::{BackupInfo, Reason, set_aside};
 use launcher_core::library::Library;
 use launcher_core::playtime::Tracker;
+use launcher_core::shortcuts::{ShortcutDifferences, shortcut_differences};
 use launcher_core::util::now;
 use tauri::{AppHandle, Manager, State};
 
@@ -61,6 +60,7 @@ pub async fn create_backup(app: AppHandle) -> CmdResult<BackupInfo> {
 pub async fn restore_backup(app: AppHandle, name: String) -> CmdResult<ShortcutDifferences> {
     blocking(move || {
         let state = app.state::<AppState>();
+        let _pair = state.importer.pair_with_library();
         // Both held throughout, so no session starts or ends in between.
         // Always the library first, like everywhere else.
         let mut lib = state.lib.lock().unwrap();

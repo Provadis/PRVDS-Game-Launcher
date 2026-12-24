@@ -85,6 +85,8 @@ pub struct Importer {
     /// Held for the whole of every operation: they all read the journal,
     /// change it and write it back, and pick free file names.
     lock: Mutex<()>,
+    /// See [`Importer::pair_with_library`].
+    pair: Mutex<()>,
 }
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -100,6 +102,7 @@ impl Importer {
             shortcuts_dir,
             journal_path: journal_path.into(),
             lock: Mutex::new(()),
+            pair: Mutex::new(()),
         })
     }
 
@@ -110,6 +113,13 @@ impl Importer {
     fn lock(&self) -> MutexGuard<'_, ()> {
         // The journal on disk is complete even if a holder panicked.
         self.lock.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Hold this while a shortcut and its game are changed together, so nobody
+    /// takes a shortcut whose game is about to be saved for one without a
+    /// game. Always before the library's lock.
+    pub fn pair_with_library(&self) -> MutexGuard<'_, ()> {
+        self.pair.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn copy_path(&self) -> PathBuf {
@@ -305,6 +315,15 @@ impl Importer {
         fs::remove_file(&stored).ctx(&stored)?;
         self.update_state(id, EntryState::Restored)?;
         Ok(dest)
+    }
+
+    /// Marks an entry as done whose shortcut is lost. Fine if it is unknown.
+    pub fn close(&self, id: &str) -> Result<()> {
+        let _lock = self.lock();
+        match self.update_state(id, EntryState::Restored) {
+            Err(Error::NotFound(_)) => Ok(()),
+            other => other.map(|_| ()),
+        }
     }
 
     /// Repairs a damaged journal and entries left `pending` by a crash.

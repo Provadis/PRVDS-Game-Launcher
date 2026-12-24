@@ -15,6 +15,7 @@
   import Storage from "$lib/components/Storage.svelte";
   import Recovery from "$lib/components/Recovery.svelte";
   import TrayDialog from "$lib/components/TrayDialog.svelte";
+  import Orphans from "$lib/components/Orphans.svelte";
   import Toasts from "$lib/components/Toasts.svelte";
   import LaunchCountdown from "$lib/components/LaunchCountdown.svelte";
   import QuickLaunch from "$lib/components/QuickLaunch.svelte";
@@ -46,6 +47,7 @@
       ready = true;
       openHome();
       await checkJournal();
+      app.orphans = await api.orphanedShortcuts();
     } catch (e) {
       app.error(e);
     }
@@ -184,6 +186,7 @@
 <Toasts />
 {#if app.launching}<LaunchCountdown {...app.launching} />{/if}
 {#if explainTray}<TrayDialog onclose={() => (explainTray = false)} />{/if}
+{#if app.orphans.length}<Orphans />{/if}
 {#if app.quickOpen}<QuickLaunch />{/if}
 
 <style>

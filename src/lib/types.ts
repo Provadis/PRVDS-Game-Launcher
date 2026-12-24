@@ -314,8 +314,20 @@ export interface BackupInfo {
 export interface ShortcutDifferences {
   /** Names of games whose shortcut is no longer in the folder. */
   missing: string[];
-  /** Files in the folder that belong to no game. */
-  unused: string[];
+  /** Shortcuts in the folder that belong to no game. */
+  unused: Orphan[];
+}
+
+/** A shortcut in the app folder that belongs to no game. */
+export interface Orphan {
+  id: string;
+  name: string;
+  originalPath: string;
+}
+
+export interface RestoreReport {
+  restored: number;
+  failed: { path: string; error: string }[];
 }
 
 export type TrackerEvent =

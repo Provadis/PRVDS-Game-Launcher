@@ -14,9 +14,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 
 use crate::error::{Error, IoContext, Result};
-use crate::importer::{EntryState, JournalEntry};
 use crate::library::{Library, SCHEMA_VERSION};
-use crate::model::Game;
 
 const DAY: i64 = 86_400;
 
@@ -331,45 +329,10 @@ fn fingerprint(conn: &Connection) -> Result<u64> {
     Ok(hash.finish())
 }
 
-/// Where the library and the shortcuts folder disagree after a restore,
-/// because shortcuts were imported or put back since the backup.
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ShortcutDifferences {
-    /// Games whose shortcut is no longer in the folder.
-    pub missing: Vec<String>,
-    /// Shortcuts in the folder that belong to no game.
-    pub unused: Vec<String>,
-}
-
-pub fn shortcut_differences(games: &[Game], journal: &[JournalEntry]) -> ShortcutDifferences {
-    let mut out = ShortcutDifferences::default();
-    for g in games.iter().filter(|g| g.journal_id.is_some()) {
-        let there = journal.iter().any(|e| {
-            Some(&e.id) == g.journal_id.as_ref()
-                && e.state == EntryState::Moved
-                && Path::new(&e.stored_path).exists()
-        });
-        if !there {
-            out.missing.push(g.name.clone());
-        }
-    }
-    for e in journal.iter().filter(|e| e.state == EntryState::Moved) {
-        let used = games.iter().any(|g| g.journal_id.as_ref() == Some(&e.id));
-        if !used && Path::new(&e.stored_path).exists() {
-            let name = Path::new(&e.stored_path).file_name();
-            out.unused
-                .push(name.unwrap_or_default().to_string_lossy().into_owned());
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::importer::Importer;
-    use crate::model::NewGame;
+    use crate::model::{Game, NewGame};
 
     fn setup() -> (tempfile::TempDir, PathBuf, Backups) {
         let tmp = tempfile::tempdir().unwrap();
@@ -517,30 +480,5 @@ mod tests {
         assert_eq!(names(&lib), ["Hades II"]);
         let kept = fs::read(tmp.path().join("library.broken-7.db")).unwrap();
         assert!(kept.starts_with(b"garbage"));
-    }
-
-    #[test]
-    fn finds_shortcuts_that_moved_since() {
-        let tmp = tempfile::tempdir().unwrap();
-        let imp = Importer::new(tmp.path().join("Shortcuts"), tmp.path().join("j.json")).unwrap();
-        let lib = Library::open_in_memory().unwrap();
-        let mut entries = Vec::new();
-        for name in ["Da", "Zurueckgelegt", "Neu"] {
-            let src = tmp.path().join(format!("{name}.url"));
-            fs::write(&src, name).unwrap();
-            entries.push(imp.move_in(&src).unwrap());
-        }
-        for (name, e) in [("Da", &entries[0]), ("Zurueckgelegt", &entries[1])] {
-            lib.add_game(&NewGame {
-                name: name.into(),
-                journal_id: Some(e.id.clone()),
-                ..Default::default()
-            })
-            .unwrap();
-        }
-        imp.restore(&entries[1].id).unwrap();
-        let diff = shortcut_differences(&lib.games().unwrap(), &imp.entries().unwrap());
-        assert_eq!(diff.missing, ["Zurueckgelegt"]);
-        assert_eq!(diff.unused, ["Neu.url"]);
     }
 }

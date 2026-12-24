@@ -5,7 +5,7 @@
   import { app } from "$lib/state.svelte";
   import { formatPlaytime, formatSize, placeholderColors, relativeDay } from "$lib/format";
   import { coverAccent } from "$lib/theme.svelte";
-  import { platformLabel, type ArtKind, type GamePatch } from "$lib/types";
+  import { platformLabel, type ArtKind, type Game, type GamePatch } from "$lib/types";
   import ArtPicker from "./ArtPicker.svelte";
   import BookmarksPanel from "./BookmarksPanel.svelte";
   import CollectionsPanel from "./CollectionsPanel.svelte";
@@ -103,20 +103,36 @@
     renaming = false;
   }
 
+  async function remove(game: Game, withoutShortcut = false) {
+    try {
+      await api.removeGame(game.id, withoutShortcut);
+      app.remove(game.id);
+      app.goBack();
+      app.toast(t("„{name}“ entfernt", { name: game.name }));
+    } catch (e) {
+      app.error(e);
+    }
+  }
+
   async function undo() {
     menuOpen = false;
     if (!game) return;
     const bookmarksGone = game.bookmarks.length ? " " + t("Die Bookmarks werden gelöscht.") : "";
+    let lost: boolean;
+    try {
+      lost = !(await api.canPutBack(game.id));
+    } catch (e) {
+      app.error(e);
+      return;
+    }
+    if (lost) {
+      if (!confirm(t("Die Verknüpfung von „{name}“ fehlt im App-Ordner und kann nicht zurück auf den Desktop. Trotzdem aus der Bibliothek entfernen? Spielzeit und Tags gehen verloren.", { name: game.name }) + bookmarksGone)) return;
+      await remove(game, true);
+      return;
+    }
     if (game.source === "connector" || !game.journalId) {
       if (!confirm(t("„{name}“ aus der Bibliothek entfernen? Das Spiel bleibt installiert, Spielzeit und Tags gehen verloren.", { name: game.name }) + (game.journalId ? " " + t("Die Desktop-Verknüpfung kommt zurück.") : "") + bookmarksGone)) return;
-      try {
-        await api.removeGame(game.id);
-        app.remove(game.id);
-        app.goBack();
-        app.toast(t("„{name}“ entfernt", { name: game.name }));
-      } catch (e) {
-        app.error(e);
-      }
+      await remove(game);
       return;
     }
     if (!confirm(t("„{name}“ zurück auf den Desktop legen und aus der Bibliothek entfernen?", { name: game.name }) + bookmarksGone)) return;
