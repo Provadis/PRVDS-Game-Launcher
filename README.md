@@ -299,9 +299,14 @@ und die CI prüft, dass beide übereinstimmen. Bis zur ersten stabilen Version z
 | Dev | jeder Push auf `dev`, außer reine Doku-Änderungen (`*.md`, `docs/`, `LICENSE`, `.vscode/`, `dependabot.yml`) | `PRVDS-Game-Launcher_0.5.0-dev.<Build-Nr.>_x64-setup.exe` | Pre-Release `dev-latest` (Kanal „Dev“) |
 | Release | Tag `v0.5.0` auf `main` | `PRVDS-Game-Launcher_0.5.0_x64-setup.exe` und `.msi` | Release `v0.5.0` (Kanal „Stabil“) |
 
-Veröffentlicht wird erst, wenn auch die Tests grün sind. Der Installer-Workflow signiert die Update-Pakete. Dafür braucht das Repository das Secret
-`TAURI_SIGNING_PRIVATE_KEY` (plus `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) und die Variable `TAURI_UPDATER_PUBKEY`.
-Ohne sie entstehen weiterhin Installer als Artefakt, aber kein Release.
+Veröffentlicht wird erst, wenn auch die Tests grün sind. Gebaut wird ohne Schlüssel. Danach signiert ein eigener Job
+das Update-Paket und prüft die Signatur. Dafür braucht das Repository das Secret `TAURI_SIGNING_PRIVATE_KEY` (plus
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) und die Variable `TAURI_UPDATER_PUBKEY`. Ohne die Variable entstehen weiterhin
+Installer als Artefakt, aber kein Release.
+
+Der Job läuft in der GitHub-Umgebung `release` (stabile Releases) oder `dev` (Dev-Builds). Unter „Settings >
+Environments“ lässt sich für `release` eine Freigabe verlangen, und die Secrets können dort statt im Repository liegen.
+Beide Kanäle nutzen denselben Schlüssel, damit man zwischen ihnen wechseln kann.
 
 So entsteht ein stabiles Release:
 
