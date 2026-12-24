@@ -541,9 +541,10 @@ fn progress(game_id: i64, w: &Watch) -> TrackerEvent {
     }
 }
 
-/// Process snapshots of the running system.
+/// Process snapshots of the running system. Without access to the system
+/// they are empty.
 pub struct SystemProcesses {
-    sys: sysinfo::System,
+    sys: Option<sysinfo::System>,
 }
 
 impl Default for SystemProcesses {
@@ -555,19 +556,23 @@ impl Default for SystemProcesses {
 impl SystemProcesses {
     pub fn new() -> Self {
         Self {
-            sys: sysinfo::System::new(),
+            sys: sysinfo::System::new()
+                .inspect_err(|e| log::warn!("Prozesse sind nicht lesbar: {e}"))
+                .ok(),
         }
     }
 
     pub fn snapshot(&mut self) -> Vec<ProcInfo> {
         use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
-        self.sys.refresh_processes_specifics(
+        let Some(sys) = &mut self.sys else {
+            return Vec::new();
+        };
+        sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
             ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
         );
-        self.sys
-            .processes()
+        sys.processes()
             .iter()
             .map(|(pid, p)| ProcInfo {
                 pid: pid.as_u32(),

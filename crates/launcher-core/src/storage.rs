@@ -192,9 +192,15 @@ pub fn folder_size(dir: &Path, keep_going: &mut dyn FnMut()) -> Option<u64> {
 
 /// Free and used space of all local drives, with the share of the games.
 pub fn drives(games: &[Game]) -> Vec<Drive> {
-    let disks = sysinfo::Disks::new_with_refreshed_list_specifics(
+    let disks = match sysinfo::Disks::new_with_refreshed_list_specifics(
         sysinfo::DiskRefreshKind::nothing().with_storage(),
-    );
+    ) {
+        Ok(disks) => disks,
+        Err(e) => {
+            log::warn!("Laufwerke sind nicht lesbar: {e}");
+            return Vec::new();
+        }
+    };
     let disks = disks.iter().map(|d| Drive {
         name: d.mount_point().to_string_lossy().into_owned(),
         total: d.total_space(),
