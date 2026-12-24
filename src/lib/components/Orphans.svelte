@@ -1,6 +1,7 @@
 <script lang="ts">
   // Offers a way back for shortcuts in the app folder that belong to no game.
   import { api } from "#lib/api.ts";
+  import { errorText, type Message } from "#lib/errors.ts";
   import { t } from "#lib/i18n.svelte.ts";
   import { app } from "#lib/state.svelte.ts";
   import type { Orphan } from "#lib/types.ts";
@@ -12,12 +13,12 @@
     if (!busy) app.orphans = [];
   }
 
-  async function run(list: Orphan[], action: (ids: string[]) => Promise<{ done: string; failed: { error: string }[] }>) {
+  async function run(list: Orphan[], action: (ids: string[]) => Promise<{ done: string; failed: { error: Message }[] }>) {
     busy = true;
     try {
       const { done, failed } = await action(list.map((o) => o.id));
       if (failed.length < list.length) app.toast(done);
-      if (failed.length) app.toast(t("{n} fehlgeschlagen: {error}", { n: failed.length, error: failed[0].error }), "error");
+      if (failed.length) app.toast(t("{n} fehlgeschlagen: {error}", { n: failed.length, error: errorText(failed[0].error) }), "error");
       app.orphans = await api.orphanedShortcuts();
     } catch (e) {
       app.error(e);

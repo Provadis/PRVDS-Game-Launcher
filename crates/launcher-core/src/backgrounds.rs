@@ -15,6 +15,7 @@ use crate::backup::{Backups, open_read_only, set_aside_files};
 use crate::boards::{BACKGROUND_EXTENSIONS, BoardLayout};
 use crate::error::{Error, IoContext, Result};
 use crate::library::Library;
+use crate::msg;
 use crate::util::file_name_of;
 
 const MAX_BYTES: u64 = 500 * 1024 * 1024;
@@ -32,12 +33,12 @@ pub fn import(dir: &Path, src: &Path) -> Result<PathBuf> {
         .unwrap_or("")
         .to_ascii_lowercase();
     if !BACKGROUND_EXTENSIONS.contains(&ext.as_str()) || !holds(src, &ext)? {
-        return Err(Error::Other(
-            "Bitte ein Bild (JPG, PNG, WEBP, GIF) oder Video (MP4, WEBM) wählen".into(),
-        ));
+        return Err(Error::Reason(msg!(
+            "Bitte ein Bild (JPG, PNG, WEBP, GIF) oder Video (MP4, WEBM) wählen"
+        )));
     }
     if fs::metadata(src).ctx(src)?.len() > MAX_BYTES {
-        return Err(Error::Other("Die Datei ist größer als 500 MB".into()));
+        return Err(Error::Reason(msg!("Die Datei ist größer als 500 MB")));
     }
     fs::create_dir_all(dir).ctx(dir)?;
     let millis = SystemTime::now()

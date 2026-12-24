@@ -1,3 +1,4 @@
+import type { Message } from "./errors";
 import { t } from "./i18n.svelte";
 
 export type Platform = "steam" | "epic" | "ubisoft" | "ea" | "battlenet" | "riot" | "other";
@@ -257,7 +258,7 @@ export interface Candidate {
 
 export interface ImportReport {
   imported: Game[];
-  failed: { path: string; error: string }[];
+  failed: { path: string; error: Message }[];
   /** Games whose shortcut stayed on the (public) desktop: no rights to delete it. */
   keptOnDesktop: string[];
 }
@@ -338,7 +339,7 @@ export interface Orphan {
 
 export interface RestoreReport {
   restored: number;
-  failed: { path: string; error: string }[];
+  failed: { path: string; error: Message }[];
 }
 
 export type TrackerEvent =

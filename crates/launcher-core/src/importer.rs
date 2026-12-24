@@ -24,8 +24,9 @@ use std::sync::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 
 use crate::desktop_icons::IconPosition;
-use crate::error::{Error, IoContext, Result};
+use crate::error::{Error, IoContext, Message, Result};
 use crate::model::Game;
+use crate::msg;
 use crate::util::{file_name_of, now};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,7 +195,7 @@ impl Importer {
             .entries
             .iter_mut()
             .find(|e| e.id == id)
-            .ok_or_else(|| Error::NotFound(format!("Journal-Eintrag {id}")))?;
+            .ok_or_else(|| Error::NotFound(no_entry(id)))?;
         entry.state = state;
         let entry = entry.clone();
         self.save(&journal)?;
@@ -216,7 +217,7 @@ impl Importer {
             .entries
             .into_iter()
             .find(|e| e.id == id)
-            .ok_or_else(|| Error::NotFound(format!("Journal-Eintrag {id}")))
+            .ok_or_else(|| Error::NotFound(no_entry(id)))
     }
 
     /// Moves one shortcut into the library folder.
@@ -234,7 +235,7 @@ impl Importer {
         let _lock = self.lock();
         let file_name = src
             .file_name()
-            .ok_or_else(|| Error::Other(format!("Ungültiger Pfad: {}", src.display())))?;
+            .ok_or_else(|| Error::Reason(msg!("Ungültiger Pfad: {path}", path = src.display())))?;
         let dest = unique_path(&self.shortcuts_dir, file_name.to_string_lossy().as_ref());
         copy_verified(src, &dest)?;
 
@@ -263,7 +264,7 @@ impl Importer {
                     .entries
                     .iter_mut()
                     .find(|x| x.id == entry.id)
-                    .ok_or_else(|| Error::NotFound(format!("Journal-Eintrag {}", entry.id)))?;
+                    .ok_or_else(|| Error::NotFound(no_entry(&entry.id)))?;
                 stored.original_kept = true;
                 stored.state = EntryState::Moved;
                 let stored = stored.clone();
@@ -300,10 +301,9 @@ impl Importer {
             self.update_state(id, EntryState::Restored)?;
             return Ok(original);
         }
-        let dir = original
-            .parent()
-            .map(Path::to_path_buf)
-            .ok_or_else(|| Error::Other(format!("Ungültiger Pfad: {}", entry.original_path)))?;
+        let dir = original.parent().map(Path::to_path_buf).ok_or_else(|| {
+            Error::Reason(msg!("Ungültiger Pfad: {path}", path = entry.original_path))
+        })?;
         fs::create_dir_all(&dir).ctx(&dir)?;
         let name = original
             .file_name()
@@ -503,9 +503,16 @@ fn copy_verified(src: &Path, dest: &Path) -> Result<()> {
     let copy = fs::read(dest).ctx(dest)?;
     if copy != original {
         let _ = fs::remove_file(dest);
-        return Err(Error::VerifyFailed(src.to_path_buf()));
+        return Err(Error::Reason(msg!(
+            "Die Kopie von {path} ist nicht identisch mit dem Original",
+            path = src.display()
+        )));
     }
     Ok(())
+}
+
+fn no_entry(id: &str) -> Message {
+    msg!("Der Import-Eintrag dieser Verknüpfung fehlt").detail(id)
 }
 
 #[cfg(test)]

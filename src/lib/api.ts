@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Message } from "./errors";
 import type {
   ArtHistory,
   ArtKind,
@@ -123,7 +124,7 @@ export const api = {
   createBackup: () => invoke<BackupInfo>("create_backup"),
   restoreBackup: (name: string) => invoke<ShortcutDifferences>("restore_backup", { name }),
   /** Why the library could not be opened at the start, if so. */
-  startupProblem: () => invoke<string | null>("startup_problem"),
+  startupProblem: () => invoke<Message | null>("startup_problem"),
   /** Whether the import journal was damaged at the start. Answers only once. */
   journalNotice: () => invoke<"restoredCopy" | "lost" | "unreadable" | null>("journal_notice"),
   /** Tries again, or starts an empty library and keeps the unreadable file. */

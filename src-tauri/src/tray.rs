@@ -8,7 +8,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Window, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 
-use crate::commands::{CmdResult, err};
+use crate::commands::{CmdResult, unexpected};
 use crate::state::AppState;
 
 /// Passed by the autostart entry: start in the tray, without a window.
@@ -131,17 +131,17 @@ pub fn quit_app(app: AppHandle) {
 /// The interface knows the language, so it names the menu entries.
 #[tauri::command]
 pub fn set_tray_texts(menu: State<TrayMenu>, open: String, quit: String) -> CmdResult<()> {
-    menu.open.set_text(open).map_err(err)?;
-    menu.quit.set_text(quit).map_err(err)
+    menu.open.set_text(open).map_err(unexpected)?;
+    menu.quit.set_text(quit).map_err(unexpected)
 }
 
 #[tauri::command]
 pub fn get_autostart(app: AppHandle) -> CmdResult<bool> {
-    app.autolaunch().is_enabled().map_err(err)
+    app.autolaunch().is_enabled().map_err(unexpected)
 }
 
 #[tauri::command]
 pub fn set_autostart(app: AppHandle, on: bool) -> CmdResult<()> {
     let auto = app.autolaunch();
-    if on { auto.enable() } else { auto.disable() }.map_err(err)
+    if on { auto.enable() } else { auto.disable() }.map_err(unexpected)
 }

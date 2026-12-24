@@ -6,6 +6,7 @@ use super::Library;
 use crate::bookmarks::{Bookmark, BookmarkInput, BookmarkKind};
 use crate::error::{Error, Result};
 use crate::model::Game;
+use crate::msg;
 
 pub(super) const BOOKMARK_COLUMNS: &str = "id, name, kind, target, args, enabled";
 
@@ -55,7 +56,7 @@ impl Library {
                     params![b.name, kind, b.target, b.args, b.enabled, id, game_id],
                 )?;
                 if changed == 0 {
-                    return Err(Error::NotFound(format!("Bookmark {id}")));
+                    return Err(Error::NotFound(msg!("Bookmark nicht gefunden").detail(id)));
                 }
             }
         }

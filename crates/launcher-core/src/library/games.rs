@@ -9,6 +9,7 @@ use crate::connectors::{InstalledGame, match_existing};
 use crate::error::{Error, Result};
 use crate::folders::process_exe_of;
 use crate::model::{Game, GamePatch, GameSource, NewGame, Platform, Status};
+use crate::msg;
 use crate::util::now;
 
 const GAME_COLUMNS: &str = "id, name, platform, platform_id, shortcut_path, original_path, journal_id, \
@@ -197,7 +198,7 @@ impl Library {
                 game_from_row,
             )
             .optional()?
-            .ok_or_else(|| Error::NotFound(format!("Spiel {id}")))?;
+            .ok_or_else(|| Error::NotFound(msg!("Dieses Spiel gibt es nicht mehr").detail(id)))?;
         game.tags = self.tags_of(id)?;
         game.collections = self.collections_of(id)?;
         game.bookmarks = self.bookmarks_of(id)?;
@@ -273,7 +274,7 @@ impl Library {
         if let Some(name) = &p.name {
             let name = name.trim();
             if name.is_empty() {
-                return Err(Error::Other("Der Name darf nicht leer sein".into()));
+                return Err(Error::Reason(msg!("Der Name darf nicht leer sein")));
             }
             tx.execute(
                 "UPDATE games SET name = ?1 WHERE id = ?2",

@@ -10,6 +10,7 @@ use crate::error::{Error, Result};
 use crate::folders::{GameFolder, scan_folder};
 use crate::library::Library;
 use crate::model::{Game, Platform};
+use crate::msg;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -148,7 +149,7 @@ pub fn set_folder_platform(
     let old = folders
         .into_iter()
         .find(|f| f.id == id)
-        .ok_or_else(|| Error::Other("Ordner nicht gefunden".into()))?;
+        .ok_or_else(|| Error::Reason(msg!("Ordner nicht gefunden")))?;
     let new = GameFolder {
         platform,
         ..old.clone()

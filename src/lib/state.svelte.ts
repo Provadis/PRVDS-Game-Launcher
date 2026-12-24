@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { errorText } from "./errors";
 import { logError } from "./log";
 import { emptyQuery, type Board, type Collection, type Game, type GameQuery, type LaunchProgress, type Layout, type Orphan, type SavedView } from "./types";
 import { readPref } from "./prefs";
@@ -187,7 +188,7 @@ class AppState {
 
   error(e: unknown) {
     logError(e);
-    this.toast(typeof e === "string" ? t(e) : e instanceof Error ? e.message : String(e), "error");
+    this.toast(errorText(e), "error");
   }
 
   /** Starts a game. Without `withBookmarks` the game's own default applies. */

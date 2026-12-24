@@ -4,10 +4,11 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use launcher_core::artwork::ArtworkKeys;
+use launcher_core::error::IoContext;
 use launcher_core::logfile::{FLUSH_INTERVAL, LogFile};
 use tauri::State;
 
-use crate::commands::{CmdResult, err};
+use crate::commands::{CmdResult, err, open_path};
 use crate::state::AppState;
 
 static LOG: OnceLock<LogFile> = OnceLock::new();
@@ -86,9 +87,9 @@ pub fn set_log_verbose(on: bool) {
 #[tauri::command]
 pub fn open_logs(state: State<AppState>) -> CmdResult<()> {
     let dir = state.data_dir.join("logs");
-    std::fs::create_dir_all(&dir).map_err(err)?;
+    std::fs::create_dir_all(&dir).ctx(&dir).map_err(err)?;
     if let Some(log) = LOG.get() {
         log::Log::flush(log);
     }
-    open::that_detached(dir).map_err(err)
+    open_path(dir)
 }

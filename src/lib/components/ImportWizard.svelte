@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { errorText } from "#lib/errors.ts";
   import { t } from "#lib/i18n.svelte.ts";
   import { onMount } from "svelte";
   import { api } from "#lib/api.ts";
@@ -47,7 +48,7 @@
       for (const g of report.imported) app.upsert(g);
       if (report.failed.length) {
         app.toast(
-          t("{n} Verknüpfung(en) konnten nicht verschoben werden: {error}", { n: report.failed.length, error: report.failed[0].error }),
+          t("{n} Verknüpfung(en) konnten nicht verschoben werden: {error}", { n: report.failed.length, error: errorText(report.failed[0].error) }),
           "error",
         );
       }

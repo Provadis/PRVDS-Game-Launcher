@@ -18,6 +18,7 @@ use crate::artwork::{
 use crate::error::{Error, IoContext, Result};
 use crate::library::Library;
 use crate::model::{ArtOrigin, ArtVersion, Game, GamePatch};
+use crate::msg;
 
 /// Source of images the user brought along. Everything else is the name of
 /// the service the image came from.
@@ -58,7 +59,7 @@ impl CoverStore<'_> {
         url: &str,
         source: &str,
     ) -> Result<Game> {
-        let refused = || Error::Other(format!("Kein Bild: {url}"));
+        let refused = || Error::Reason(msg!("Das ist kein Bild: {url}", url = url));
         if !is_service_image(url) {
             return Err(refused());
         }
@@ -109,7 +110,7 @@ impl CoverStore<'_> {
         let lib = self.lib.lock().unwrap();
         let version = lib.art_version(id, art_id)?;
         if !PathBuf::from(&version.path).is_file() {
-            return Err(Error::Other("Dieses Bild gibt es nicht mehr".into()));
+            return Err(Error::Reason(msg!("Dieses Bild gibt es nicht mehr")));
         }
         lib.use_art(id, art_id, true, None)
     }

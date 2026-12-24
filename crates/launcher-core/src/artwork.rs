@@ -21,6 +21,7 @@ use serde_json::Value;
 use crate::epic::EpicPaths;
 use crate::error::{Error, Result};
 use crate::model::{Game, Platform};
+use crate::msg;
 use crate::util::{normalize_name, now};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,7 +167,7 @@ pub const MAX_IMAGE_BYTES: u64 = 25 * 1024 * 1024;
 /// Reads an image, but never more than [`MAX_IMAGE_BYTES`]. `announced` is the
 /// size the source claims, if any.
 pub fn read_image(source: impl Read, announced: Option<u64>) -> Result<Vec<u8>> {
-    let too_large = || Error::Other("Das Bild ist größer als 25 MB".into());
+    let too_large = || Error::Reason(msg!("Das Bild ist größer als 25 MB"));
     if announced.is_some_and(|n| n > MAX_IMAGE_BYTES) {
         return Err(too_large());
     }
@@ -174,7 +175,7 @@ pub fn read_image(source: impl Read, announced: Option<u64>) -> Result<Vec<u8>> 
     source
         .take(MAX_IMAGE_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| Error::Other(e.to_string()))?;
+        .map_err(|e| Error::Reason(msg!("Das Bild lässt sich nicht lesen").detail(e)))?;
     if bytes.len() as u64 > MAX_IMAGE_BYTES {
         return Err(too_large());
     }
@@ -190,9 +191,9 @@ pub fn image_extension(bytes: &[u8]) -> Result<&'static str> {
         Ok(Jpeg) => Ok("jpg"),
         Ok(WebP) => Ok("webp"),
         Ok(Gif) => Ok("gif"),
-        _ => Err(Error::Other(
-            "Bitte eine Bilddatei wählen (PNG, JPG, WEBP)".into(),
-        )),
+        _ => Err(Error::Reason(msg!(
+            "Bitte eine Bilddatei wählen (PNG, JPG, WEBP)"
+        ))),
     }
 }
 
@@ -540,7 +541,7 @@ impl ArtClient {
             .json()?;
         let tok = v["access_token"]
             .as_str()
-            .ok_or_else(|| Error::Other("IGDB: kein Token".into()))?
+            .ok_or_else(|| Error::Reason(msg!("IGDB: kein Token")))?
             .to_string();
         let exp = now() + v["expires_in"].as_i64().unwrap_or(3600);
         *guard = Some((tok.clone(), exp));
@@ -621,7 +622,7 @@ impl ArtClient {
         let is_image = header(header::CONTENT_TYPE)
             .is_none_or(|ct| ct.starts_with("image/") || ct == "application/octet-stream");
         if !is_image {
-            return Err(Error::Other(format!("Kein Bild: {url}")));
+            return Err(Error::Reason(msg!("Das ist kein Bild: {url}", url = url)));
         }
         let etag = header(header::ETAG).map(str::to_string);
         let announced = resp.content_length();

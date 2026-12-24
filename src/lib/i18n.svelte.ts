@@ -34,10 +34,12 @@ export function reloadLang() {
  * filled from `params`.
  */
 export function t(de: string, params?: Record<string, string | number>): string {
-  let s = i18n.lang === "en" ? (en[de] ?? de) : de;
-  if (params) s = s.replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m));
-  return s;
+  return fill(i18n.lang === "en" ? (en[de] ?? de) : de, params);
 }
+
+/** Puts the values into a text. */
+export const fill = (text: string, params: Record<string, string | number> = {}) =>
+  text.replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m));
 
 /** Locale for number and date formatting. */
 export const locale = () => (i18n.lang === "en" ? "en-GB" : "de-DE");

@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use launcher_core::backup::{BackupInfo, Reason, set_aside};
+use launcher_core::error::Message;
 use launcher_core::library::Library;
+use launcher_core::msg;
 use launcher_core::playtime::Tracker;
 use launcher_core::shortcuts::{ShortcutDifferences, shortcut_differences};
 use launcher_core::util::now;
@@ -44,7 +46,7 @@ pub async fn create_backup(app: AppHandle) -> CmdResult<BackupInfo> {
     blocking(move || {
         let state = app.state::<AppState>();
         if state.problem.lock().unwrap().is_some() {
-            return Err("Die Bibliothek ist nicht geöffnet".into());
+            return Err(msg!("Die Bibliothek ist nicht geöffnet"));
         }
         state
             .backups
@@ -66,7 +68,7 @@ pub async fn restore_backup(app: AppHandle, name: String) -> CmdResult<ShortcutD
         let mut lib = state.lib.lock().unwrap();
         let mut tracker = state.tracker.lock().unwrap();
         if tracker.is_watching() {
-            return Err("Bitte erst das laufende Spiel beenden".into());
+            return Err(msg!("Bitte erst das laufende Spiel beenden"));
         }
         let mut problem = state.problem.lock().unwrap();
         if problem.is_some() {
@@ -97,7 +99,7 @@ pub async fn restore_backup(app: AppHandle, name: String) -> CmdResult<ShortcutD
 
 /// Why the library could not be opened, if so.
 #[tauri::command]
-pub fn startup_problem(state: State<AppState>) -> Option<String> {
+pub fn startup_problem(state: State<AppState>) -> Option<Message> {
     state.problem.lock().unwrap().clone()
 }
 

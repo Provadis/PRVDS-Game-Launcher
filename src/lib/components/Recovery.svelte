@@ -3,13 +3,14 @@
   import { onMount } from "svelte";
   import { api } from "#lib/api.ts";
   import { formatDateTime } from "#lib/format.ts";
+  import { errorText, type Message } from "#lib/errors.ts";
   import { t } from "#lib/i18n.svelte.ts";
   import { app } from "#lib/state.svelte.ts";
   import type { BackupInfo } from "#lib/types.ts";
   import BackupList from "./BackupList.svelte";
   import Icon from "./Icon.svelte";
 
-  let { problem, onopen }: { problem: string; onopen: () => void } = $props();
+  let { problem, onopen }: { problem: Message; onopen: () => void } = $props();
 
   let backups = $state<BackupInfo[]>([]);
   let busy = $state(false);
@@ -49,7 +50,7 @@
   <div class="box">
     <h1>{t("Die Bibliothek lässt sich nicht öffnen")}</h1>
     <p>{t("Deine Daten sind nicht gelöscht. Du kannst es noch einmal versuchen oder eine Sicherung wiederherstellen. Die bisherige Datei bleibt dabei im Datenordner erhalten.")}</p>
-    <p class="error">{t(problem)}</p>
+    <p class="error">{errorText(problem)}</p>
     <h2>{t("Sicherungen")}</h2>
     {#if backups.length}
       <BackupList {backups} {busy} onrestore={restore} />

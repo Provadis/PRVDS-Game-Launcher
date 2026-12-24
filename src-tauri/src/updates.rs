@@ -9,14 +9,15 @@
 
 use std::sync::Mutex;
 
+use launcher_core::error::Message;
+use launcher_core::msg;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
+use crate::commands::{CmdResult, unexpected};
 use crate::state::AppState;
 use crate::tray::SHOW_AFTER_UPDATE;
-
-type CmdResult<T> = Result<T, String>;
 
 const REPO: &str = "https://github.com/Provadis/PRVDS-Game-Launcher";
 
@@ -65,6 +66,21 @@ pub struct UpdateCheck {
     update: Option<UpdateInfo>,
 }
 
+fn failed(e: Error) -> Message {
+    match e {
+        Error::Reqwest(_) | Error::Network(_) => {
+            msg!("Der Server für Updates ist nicht erreichbar").detail(e)
+        }
+        Error::ReleaseNotFound | Error::TargetNotFound(_) | Error::TargetsNotFound(_) => {
+            msg!("In diesem Kanal gibt es noch keine Version").detail(e)
+        }
+        Error::Minisign(_) | Error::Base64(_) | Error::SignatureUtf8(_) => {
+            msg!("Die Signatur des Updates ist ungültig").detail(e)
+        }
+        e => unexpected(e),
+    }
+}
+
 #[tauri::command]
 pub async fn check_update(
     app: AppHandle,
@@ -77,14 +93,14 @@ pub async fn check_update(
             update: None,
         });
     }
-    let url = endpoint(&channel).parse().map_err(|e| format!("{e}"))?;
+    let url = endpoint(&channel).parse().map_err(unexpected)?;
     let updater = app
         .updater_builder()
         .endpoints(vec![url])
-        .map_err(|e| e.to_string())?
+        .map_err(failed)?
         .build()
-        .map_err(|e| e.to_string())?;
-    let found = updater.check().await.map_err(|e| e.to_string())?;
+        .map_err(failed)?;
+    let found = updater.check().await.map_err(failed)?;
     let info = found.as_ref().map(|u| UpdateInfo {
         version: u.version.clone(),
         current_version: u.current_version.clone(),
@@ -110,11 +126,8 @@ pub async fn install_update(app: AppHandle, pending: State<'_, PendingUpdate>) -
         .lock()
         .unwrap()
         .take()
-        .ok_or("Kein Update gefunden. Bitte zuerst nach Updates suchen.")?;
-    let package = update
-        .download(|_, _| {}, || {})
-        .await
-        .map_err(|e| e.to_string())?;
+        .ok_or_else(|| msg!("Kein Update gefunden. Bitte zuerst nach Updates suchen."))?;
+    let package = update.download(|_, _| {}, || {}).await.map_err(failed)?;
     // On Windows, installing ends the app at once.
     log::info!("Update auf {} wird installiert", update.version);
     crate::tracker::save(&app);
@@ -127,7 +140,7 @@ pub async fn install_update(app: AppHandle, pending: State<'_, PendingUpdate>) -
         .set_setting(SHOW_AFTER_UPDATE, Some("true"));
     update.install(package).map_err(|e| {
         log::error!("Update fehlgeschlagen: {e}");
-        e.to_string()
+        failed(e)
     })?;
     app.restart();
 }
