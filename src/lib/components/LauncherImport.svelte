@@ -20,25 +20,23 @@
   // Service of each game when scanned: correcting it must not move the card.
   let scannedAs = $state<Record<string, Platform>>({});
 
-  const keyOf = (c: LauncherCandidate) => `${c.game.storePlatform ?? c.game.platform}:${c.game.platformId}`;
-
   let groups = $derived(
-    PLATFORMS.map((p) => ({ platform: p.id, items: candidates.filter((c) => scannedAs[keyOf(c)] === p.id) })).filter(
+    PLATFORMS.map((p) => ({ platform: p.id, items: candidates.filter((c) => scannedAs[c.id] === p.id) })).filter(
       (g) => g.items.length,
     ),
   );
   let fresh = $derived(candidates.filter((c) => c.existingId === null).length);
-  let count = $derived(candidates.filter((c) => selected[keyOf(c)]).length);
+  let count = $derived(candidates.filter((c) => selected[c.id]).length);
 
   async function scan() {
     scanning = true;
     try {
       const { games: found, unreachable: missing } = await api.scanLaunchers();
-      scannedAs = Object.fromEntries(found.map((c) => [keyOf(c), c.game.platform]));
+      scannedAs = Object.fromEntries(found.map((c) => [c.id, c.game.platform]));
       candidates = found;
       unreachable = missing;
       // Preselect what isn't in the library yet.
-      selected = Object.fromEntries(found.map((c) => [keyOf(c), c.existingId === null]));
+      selected = Object.fromEntries(found.map((c) => [c.id, c.existingId === null]));
     } catch (e) {
       app.error(e);
     } finally {
@@ -47,7 +45,7 @@
   }
 
   function setGroup(p: Platform, value: boolean) {
-    for (const c of candidates) if (scannedAs[keyOf(c)] === p) selected[keyOf(c)] = value;
+    for (const c of candidates) if (scannedAs[c.id] === p) selected[c.id] = value;
   }
 
   // Games in the library keep their corrections there, on import.
@@ -94,11 +92,13 @@
   }
 
   async function doImport() {
-    const games = candidates.filter((c) => selected[keyOf(c)]).map((c) => $state.snapshot(c.game));
-    if (!games.length) return;
+    const picks = candidates
+      .filter((c) => selected[c.id])
+      .map((c) => ({ id: c.id, platform: c.game.platform, exe: exeOf(c) || null }));
+    if (!picks.length) return;
     importing = true;
     try {
-      const added = await api.importLauncherGames(games);
+      const added = await api.importLauncherGames(picks);
       for (const g of added) app.upsert(g);
       app.toast(t("{n} Spiele übernommen. Cover werden geladen …", { n: added.length }));
       if (tidyDesktopShortcuts()) await tidyDesktop();
@@ -159,7 +159,7 @@
           <button class="btn" onclick={() => setGroup(group.platform, false)}>{t("Keine")}</button>
         </div>
         <div class="items">
-          {#each group.items as c (keyOf(c))}
+          {#each group.items as c (c.id)}
             {#if c.game.exes.length}
               <div class="found">
                 {@render item(c)}
@@ -190,15 +190,14 @@
 
 {#snippet item(c: LauncherCandidate)}
   {@const colors = placeholderColors(c.game.name)}
-  {@const k = keyOf(c)}
-  <label class="item" class:on={selected[k]}>
+  <label class="item" class:on={selected[c.id]}>
     <span class="thumb" style="--a: {colors[0]}; --b: {colors[1]}"></span>
     <span class="text">
       <span class="title" title={c.game.name}>{c.game.name}</span>
       <span class="file" title={c.game.installDir ?? ""}>{c.game.installDir ?? c.game.platformId}</span>
       {#if c.existingId !== null}<span class="plat">{t("Schon in der Bibliothek")}</span>{/if}
     </span>
-    <input type="checkbox" bind:checked={selected[k]} />
+    <input type="checkbox" bind:checked={selected[c.id]} />
   </label>
 {/snippet}
 

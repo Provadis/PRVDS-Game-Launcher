@@ -679,4 +679,21 @@ export const en: Record<string, string> = {
   "Später": "Later",
   "Diese Bibliothek stammt aus einer neueren Version der App. Installiere die neueste Version oder stelle eine Sicherung wieder her.":
     "This library comes from a newer version of the app. Install the latest version or restore a backup.",
+  // API keys
+  "Key funktioniert": "Key works",
+  "Key ungültig. Bitte prüfen und neu eintragen.": "Invalid key. Please check it and enter it again.",
+  "Client-ID und Client-Secret werden beide gebraucht.": "Client ID and client secret are both needed.",
+  "Dienst nicht erreichbar. Der Key ist gespeichert, aber nicht geprüft.": "Service not reachable. The key is saved but not checked.",
+  "Wird beim Speichern entfernt": "Will be removed when you save",
+  "Gespeichert. Zum Ersetzen neu eingeben.": "Saved. Enter a new one to replace it.",
+  "Behalten": "Keep",
+  "{label} behalten": "Keep {label}",
+  "{label} entfernen": "Remove {label}",
+  // Import and images
+  "{done} von {total} verschoben …": "Moved {done} of {total} …",
+  "{done} von {total} zurückgelegt …": "Put back {done} of {total} …",
+  "Wird zurückgelegt …": "Putting back …",
+  "Das Bild ist größer als 25 MB": "The image is larger than 25 MB",
+  "Bitte die Launcher neu einlesen": "Please read the launchers again",
+  "Nicht mehr auf dem Desktop": "No longer on the desktop",
 };

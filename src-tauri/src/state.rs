@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use launcher_core::artwork::ArtClient;
 use launcher_core::backup::Backups;
 use launcher_core::bookmarks::LaunchGate;
+use launcher_core::connectors::InstalledGame;
 use launcher_core::covers::CoverStore;
 use launcher_core::importer::{Importer, JournalDamage};
 use launcher_core::library::Library;
@@ -35,6 +36,8 @@ pub struct AppState {
     pub problem: Mutex<Option<String>>,
     /// Shown once, then cleared.
     pub journal_notice: Mutex<Option<JournalNotice>>,
+    /// What the last look into the launchers found, to import from.
+    pub found: Mutex<Vec<InstalledGame>>,
     pub data_dir: PathBuf,
 }
 
@@ -74,6 +77,7 @@ impl AppState {
             backups,
             problem: Mutex::new(problem),
             journal_notice: Mutex::new(journal_notice),
+            found: Mutex::default(),
             data_dir,
         };
         if state.problem.lock().unwrap().is_none() {

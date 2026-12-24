@@ -5,14 +5,14 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use launcher_core::artwork::{ArtKind, ArtOption, ArtworkKeys};
+use launcher_core::artwork::{ArtKind, ArtOption, ArtworkKeys, KeyChecks, read_image};
 use launcher_core::backgrounds;
 use launcher_core::boards::Board;
 use launcher_core::bookmarks::{
     self, Bookmark, BookmarkInput, BookmarkKind, LAUNCH_DELAY, LaunchSteps, run_launch,
 };
 use launcher_core::bulk::{BulkResult, BulkStep};
-use launcher_core::connectors::{self, CONNECTOR_PLATFORMS, InstalledGame};
+use launcher_core::connectors::{self, CONNECTOR_PLATFORMS, InstalledGame, Pick};
 use launcher_core::desktop_icons;
 use launcher_core::folders::{GameFolder, scan_folder};
 use launcher_core::model::{ArtVersion, Collection, Game, GamePatch, Platform, Session};
@@ -23,6 +23,7 @@ use launcher_core::shortcuts::{Failure, Orphan, PutBack, place_icons};
 use launcher_core::suggest::{Suggestion, suggest};
 use launcher_core::util::now;
 use serde::Serialize;
+use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::state::AppState;
@@ -64,7 +65,15 @@ pub async fn import_shortcuts(app: AppHandle, paths: Vec<String>) -> CmdResult<I
         let mut report = ImportReport::default();
         // Remember where the icons sat, so "back to desktop" can put them there again.
         let positions = desktop_icons::read_positions();
-        for path in paths {
+        let on_desktop = state.shortcuts().on_desktop();
+        let total = paths.len();
+        for (done, path) in paths.into_iter().enumerate() {
+            show_progress(&app, done, total);
+            if !on_desktop.iter().any(|c| c.path == path) {
+                let error = "Nicht mehr auf dem Desktop".into();
+                report.failed.push(Failure { path, error });
+                continue;
+            }
             let file = Path::new(&path);
             let position = positions.get(&desktop_icons::key(file)).copied();
             match state.shortcuts().import(file, position) {
@@ -86,6 +95,17 @@ pub async fn import_shortcuts(app: AppHandle, paths: Vec<String>) -> CmdResult<I
         Ok(report)
     })
     .await
+}
+
+#[derive(Clone, Serialize)]
+struct Progress {
+    done: usize,
+    total: usize,
+}
+
+/// How far the import or the way back to the desktop is.
+fn show_progress(app: &AppHandle, done: usize, total: usize) {
+    let _ = app.emit("shortcut-progress", Progress { done, total });
 }
 
 /// Loads covers and infos of new games in the background.
@@ -161,6 +181,8 @@ pub async fn tidy_desktop(app: AppHandle) -> CmdResult<Vec<Game>> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherCandidate {
+    /// To import it with.
+    id: String,
     game: InstalledGame,
     /// The library game it matches, if any.
     existing_id: Option<i64>,
@@ -205,40 +227,45 @@ pub async fn scan_launchers(app: AppHandle, platforms: Vec<Platform>) -> CmdResu
                 g.choose(choice);
             }
             LauncherCandidate {
+                id: g.key(),
                 existing_id: existing.map(|x| x.id),
                 game: g,
             }
         });
+        let games: Vec<_> = found.collect();
+        *state.found.lock().unwrap() = games.iter().map(|c| c.game.clone()).collect();
         Ok(LauncherScan {
-            games: found.collect(),
+            games,
             unreachable: scan.unreachable,
         })
     })
     .await
 }
 
-/// Adds launcher games to the library. Games that are already there (e.g.
-/// from a desktop shortcut) only get the missing store data filled in.
+/// Adds games of the last [`scan_launchers`] to the library. Games that are
+/// already there (e.g. from a desktop shortcut) only get the missing store
+/// data filled in.
 #[tauri::command]
-pub fn import_launcher_games(
-    app: AppHandle,
-    state: State<AppState>,
-    games: Vec<InstalledGame>,
-) -> CmdResult<Vec<Game>> {
-    let imported = state
-        .lib
-        .lock()
-        .unwrap()
-        .import_found(&games)
-        .map_err(err)?;
-    let new_ids = imported
-        .iter()
-        .filter(|(_, new)| *new)
-        .map(|(g, _)| g.id)
-        .collect();
-    log::info!("Aus Launchern importiert: {} Spiele", imported.len());
-    std::thread::spawn(move || enrich_games(app, new_ids));
-    Ok(imported.into_iter().map(|(g, _)| g).collect())
+pub async fn import_launcher_games(app: AppHandle, picks: Vec<Pick>) -> CmdResult<Vec<Game>> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let games = connectors::picked(&state.found.lock().unwrap(), &picks).map_err(err)?;
+        let imported = state
+            .lib
+            .lock()
+            .unwrap()
+            .import_found(&games)
+            .map_err(err)?;
+        log::info!("Aus Launchern importiert: {} Spiele", imported.len());
+        let new: Vec<_> = imported
+            .iter()
+            .filter(|(_, new)| *new)
+            .map(|(g, _)| g.clone())
+            .collect();
+        enrich_later(&app, &new);
+        Ok(imported.into_iter().map(|(g, _)| g).collect())
+    })
+    .await
 }
 
 // ---- game folders -------------------------------------------------------------
@@ -840,7 +867,8 @@ impl RestoreReport {
 pub async fn restore_all(app: AppHandle) -> CmdResult<RestoreReport> {
     blocking(move || {
         let state = app.state::<AppState>();
-        let (back, failed) = state.shortcuts().put_back_all().map_err(err)?;
+        let progress = |done, total| show_progress(&app, done, total);
+        let (back, failed) = state.shortcuts().put_back_all(progress).map_err(err)?;
         Ok(RestoreReport::new(back, failed))
     })
     .await
@@ -1075,16 +1103,11 @@ pub async fn set_art_from_url(
     .await
 }
 
-fn check_image_name(name: &str) -> CmdResult<()> {
-    let name = name.to_ascii_lowercase();
-    if [".png", ".jpg", ".jpeg", ".webp", ".gif"]
-        .iter()
-        .any(|e| name.ends_with(e))
-    {
-        Ok(())
-    } else {
-        Err("Bitte eine Bilddatei wählen (PNG, JPG, WEBP)".into())
-    }
+fn use_own_image(app: &AppHandle, id: i64, kind: ArtKind, bytes: Vec<u8>) -> CmdResult<Game> {
+    let state = app.state::<AppState>();
+    let updated = state.covers().choose_own(id, kind, bytes).map_err(err)?;
+    let _ = app.emit("game-updated", updated.clone());
+    Ok(updated)
 }
 
 #[tauri::command]
@@ -1095,43 +1118,30 @@ pub async fn set_art_from_file(
     path: String,
 ) -> CmdResult<Game> {
     blocking(move || {
-        check_image_name(&path)?;
-        let state = app.state::<AppState>();
-        let bytes = std::fs::read(&path).map_err(err)?;
-        let updated = state
-            .covers()
-            .choose_own(id, kind, &path, bytes)
-            .map_err(err)?;
-        let _ = app.emit("game-updated", updated.clone());
-        Ok(updated)
+        let file = std::fs::File::open(&path).map_err(err)?;
+        let size = file.metadata().map_err(err)?.len();
+        let bytes = read_image(file, Some(size)).map_err(err)?;
+        use_own_image(&app, id, kind, bytes)
     })
     .await
 }
 
-/// Uses an image dropped into the window. With the window's own file drop
-/// turned off (it would block dragging games inside the app on Windows),
-/// the page only gets the file's bytes, not its path.
+/// Uses an image dropped into the window as cover. With the window's own file
+/// drop turned off (it would block dragging games inside the app on Windows),
+/// the page only gets the file's bytes, not its path. They are the body of
+/// the request, as a list of numbers in JSON would take long.
 #[tauri::command]
-pub async fn set_art_from_bytes(
-    app: AppHandle,
-    id: i64,
-    kind: ArtKind,
-    name: String,
-    bytes: Vec<u8>,
-) -> CmdResult<Game> {
-    const MAX_BYTES: usize = 25 * 1024 * 1024;
+pub async fn set_cover_from_bytes(app: AppHandle, request: Request<'_>) -> CmdResult<Game> {
+    let id = request.headers().get("id").and_then(|v| v.to_str().ok());
+    let id = id.and_then(|v| v.parse().ok()).ok_or("Spiel fehlt")?;
+    let bytes = match request.body() {
+        InvokeBody::Raw(bytes) => bytes.clone(),
+        // How Tauri sends bytes when its own protocol is not available.
+        InvokeBody::Json(list) => serde_json::from_value(list.clone()).map_err(err)?,
+    };
     blocking(move || {
-        check_image_name(&name)?;
-        if bytes.is_empty() || bytes.len() > MAX_BYTES {
-            return Err("Das Bild ist leer oder größer als 25 MB".into());
-        }
-        let state = app.state::<AppState>();
-        let updated = state
-            .covers()
-            .choose_own(id, kind, &name, bytes)
-            .map_err(err)?;
-        let _ = app.emit("game-updated", updated.clone());
-        Ok(updated)
+        let bytes = read_image(bytes.as_slice(), None).map_err(err)?;
+        use_own_image(&app, id, ArtKind::Cover, bytes)
     })
     .await
 }
@@ -1174,12 +1184,31 @@ pub async fn refresh_metadata(app: AppHandle, id: i64) -> CmdResult<Game> {
 
 // ---- settings ---------------------------------------------------------------
 
+/// Which API keys are stored. The keys themselves stay in the backend.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeysSet {
+    steamgriddb: bool,
+    igdb_client_id: bool,
+    igdb_client_secret: bool,
+}
+
+impl From<ArtworkKeys> for KeysSet {
+    fn from(keys: ArtworkKeys) -> Self {
+        Self {
+            steamgriddb: keys.steamgriddb.is_some(),
+            igdb_client_id: keys.igdb_client_id.is_some(),
+            igdb_client_secret: keys.igdb_client_secret.is_some(),
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     /// App version, e.g. `0.2.0` or `0.2.0-dev.42` for dev builds.
     version: String,
-    keys: ArtworkKeys,
+    keys: KeysSet,
     data_dir: String,
     shortcuts_dir: String,
     desktop_dirs: Vec<String>,
@@ -1189,7 +1218,7 @@ pub struct Settings {
 pub fn get_settings(app: AppHandle, state: State<AppState>) -> Settings {
     Settings {
         version: app.package_info().version.to_string(),
-        keys: state.secrets.load(),
+        keys: state.secrets.load().into(),
         data_dir: state.data_dir.to_string_lossy().into_owned(),
         shortcuts_dir: state
             .importer
@@ -1203,12 +1232,19 @@ pub fn get_settings(app: AppHandle, state: State<AppState>) -> Settings {
     }
 }
 
+/// Stores changed keys (see [`ArtworkKeys::with`]) and has the services check
+/// them. They are kept whatever the services say, as they may be offline.
 #[tauri::command]
-pub fn save_keys(state: State<AppState>, keys: ArtworkKeys) -> CmdResult<()> {
-    state.secrets.save(&keys).map_err(err)?;
-    crate::logs::hide_keys(&keys);
-    state.art.set_keys(keys);
-    Ok(())
+pub async fn save_keys(app: AppHandle, keys: ArtworkKeys) -> CmdResult<KeyChecks> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let keys = state.secrets.load().with(keys);
+        crate::logs::hide_keys(&keys);
+        state.secrets.save(&keys).map_err(err)?;
+        state.art.set_keys(keys);
+        Ok(state.art.check_keys())
+    })
+    .await
 }
 
 #[tauri::command]

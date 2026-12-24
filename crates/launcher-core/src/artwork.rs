@@ -8,7 +8,8 @@
 //! 4. IGDB (Twitch client id + secret): official box art, plus metadata,
 //! 5. SteamGridDB (API key): community art for everything else.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::Path;
 use std::sync::{Mutex, RwLock};
 use std::time::Duration;
@@ -28,6 +29,41 @@ pub struct ArtworkKeys {
     pub steamgriddb: Option<String>,
     pub igdb_client_id: Option<String>,
     pub igdb_client_secret: Option<String>,
+}
+
+impl ArtworkKeys {
+    /// These keys with the changes in `new`: what is `None` there stays, what
+    /// is empty is removed.
+    pub fn with(self, new: ArtworkKeys) -> ArtworkKeys {
+        let pick = |old, new: Option<String>| match new {
+            Some(new) => Some(new.trim().to_string()).filter(|k| !k.is_empty()),
+            None => old,
+        };
+        ArtworkKeys {
+            steamgriddb: pick(self.steamgriddb, new.steamgriddb),
+            igdb_client_id: pick(self.igdb_client_id, new.igdb_client_id),
+            igdb_client_secret: pick(self.igdb_client_secret, new.igdb_client_secret),
+        }
+    }
+}
+
+/// What a service says about its key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum KeyCheck {
+    Valid,
+    Invalid,
+    /// IGDB needs both client id and secret.
+    Incomplete,
+    /// No answer, or one that says nothing about the key.
+    Unreachable,
+}
+
+/// `None` for services without a key.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct KeyChecks {
+    pub steamgriddb: Option<KeyCheck>,
+    pub igdb: Option<KeyCheck>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +113,8 @@ pub struct ArtClient {
     http: reqwest::blocking::Client,
     keys: RwLock<ArtworkKeys>,
     igdb_token: Mutex<Option<(String, i64)>>,
+    /// Services that rejected their key, so the log says it only once.
+    rejected: Mutex<HashSet<&'static str>>,
     /// Epic catalog images by catalog item id, with the cache files' mtimes.
     epic_catalog: Mutex<Option<(Vec<Option<SystemTime>>, EpicCatalog)>>,
 }
@@ -103,6 +141,67 @@ impl EpicCatalog {
 
 const SGDB: &str = "https://www.steamgriddb.com/api/v2";
 
+/// Largest image that is loaded, whether from a service or from the user.
+pub const MAX_IMAGE_BYTES: u64 = 25 * 1024 * 1024;
+
+/// Reads an image, but never more than [`MAX_IMAGE_BYTES`]. `announced` is the
+/// size the source claims, if any.
+pub fn read_image(source: impl Read, announced: Option<u64>) -> Result<Vec<u8>> {
+    let too_large = || Error::Other("Das Bild ist größer als 25 MB".into());
+    if announced.is_some_and(|n| n > MAX_IMAGE_BYTES) {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    source
+        .take(MAX_IMAGE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| Error::Other(e.to_string()))?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return Err(too_large());
+    }
+    Ok(bytes)
+}
+
+/// File extension for an image, going by its content. Refuses anything that
+/// is not an image the app can show.
+pub fn image_extension(bytes: &[u8]) -> Result<&'static str> {
+    use image::ImageFormat::{Gif, Jpeg, Png, WebP};
+    match image::guess_format(bytes) {
+        Ok(Png) => Ok("png"),
+        Ok(Jpeg) => Ok("jpg"),
+        Ok(WebP) => Ok("webp"),
+        Ok(Gif) => Ok("gif"),
+        _ => Err(Error::Other(
+            "Bitte eine Bilddatei wählen (PNG, JPG, WEBP)".into(),
+        )),
+    }
+}
+
+/// Where the services keep their images. The interface may only show images
+/// from here (`img-src` in `tauri.conf.json`), and only these can be picked.
+const IMAGE_HOSTS: [&str; 6] = [
+    "*.steamstatic.com",
+    "*.epicgames.com",
+    "*.unrealengine.com",
+    "epicgames-download1.akamaized.net",
+    "images.igdb.com",
+    "*.steamgriddb.com",
+];
+
+/// Whether an image comes from one of the services.
+pub fn is_service_image(url: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    let known = |host: &str| {
+        IMAGE_HOSTS.iter().any(|h| match h.strip_prefix('*') {
+            Some(domain) => host.ends_with(domain),
+            None => host == *h,
+        })
+    };
+    url.scheme() == "https" && url.host_str().is_some_and(known)
+}
+
 impl ArtClient {
     pub fn new(keys: ArtworkKeys) -> Self {
         let http = reqwest::blocking::Client::builder()
@@ -114,6 +213,7 @@ impl ArtClient {
             http,
             keys: RwLock::new(keys),
             igdb_token: Mutex::new(None),
+            rejected: Mutex::default(),
             epic_catalog: Mutex::new(None),
         }
     }
@@ -121,6 +221,34 @@ impl ArtClient {
     pub fn set_keys(&self, keys: ArtworkKeys) {
         *self.keys.write().unwrap() = keys;
         *self.igdb_token.lock().unwrap() = None;
+        self.rejected.lock().unwrap().clear();
+    }
+
+    /// Asks each service with a key whether it accepts it.
+    pub fn check_keys(&self) -> KeyChecks {
+        let keys = self.keys();
+        let steamgriddb = keys.steamgriddb.map(|key| {
+            let answer = self.sgdb_get(&key, "/search/autocomplete/portal");
+            key_check(&self.noted("SteamGridDB", answer))
+        });
+        let igdb = match (keys.igdb_client_id, keys.igdb_client_secret) {
+            (None, None) => None,
+            (Some(id), Some(secret)) => {
+                let answer = self.igdb_token(&id, &secret);
+                Some(key_check(&self.noted("IGDB", answer)))
+            }
+            _ => Some(KeyCheck::Incomplete),
+        };
+        KeyChecks { steamgriddb, igdb }
+    }
+
+    /// Notes in the log if a service rejected its key.
+    fn noted<T>(&self, service: &'static str, answer: Result<T>) -> Result<T> {
+        if key_check(&answer) == KeyCheck::Invalid && self.rejected.lock().unwrap().insert(service)
+        {
+            log::warn!("{service} lehnt den API-Key ab");
+        }
+        answer
     }
 
     fn keys(&self) -> ArtworkKeys {
@@ -174,7 +302,7 @@ impl ArtClient {
         out.extend(self.igdb_art(game, kind).unwrap_or_default());
         out.extend(self.sgdb_options(game, kind).unwrap_or_default());
         let mut seen = std::collections::HashSet::new();
-        out.retain(|o| seen.insert(o.url.clone()));
+        out.retain(|o| is_service_image(&o.url) && seen.insert(o.url.clone()));
         out
     }
 
@@ -351,6 +479,10 @@ impl ArtClient {
     }
 
     fn sgdb_options(&self, game: &Game, kind: ArtKind) -> Result<Vec<ArtOption>> {
+        self.noted("SteamGridDB", self.sgdb_search(game, kind))
+    }
+
+    fn sgdb_search(&self, game: &Game, kind: ArtKind) -> Result<Vec<ArtOption>> {
         let Some(key) = self.keys().steamgriddb.filter(|k| !k.trim().is_empty()) else {
             return Ok(vec![]);
         };
@@ -397,6 +529,10 @@ impl ArtClient {
     }
 
     fn igdb_game(&self, game: &Game) -> Result<Option<Value>> {
+        self.noted("IGDB", self.igdb_search(game))
+    }
+
+    fn igdb_search(&self, game: &Game) -> Result<Option<Value>> {
         let keys = self.keys();
         let (Some(id), Some(secret)) = (
             keys.igdb_client_id.filter(|s| !s.trim().is_empty()),
@@ -458,7 +594,7 @@ impl ArtClient {
         if let Some(etag) = etag {
             req = req.header(header::IF_NONE_MATCH, etag);
         }
-        let resp = req.send()?.error_for_status()?;
+        let mut resp = req.send()?.error_for_status()?;
         if etag.is_some() && resp.status() == StatusCode::NOT_MODIFIED {
             return Ok(Fetched::Unchanged);
         }
@@ -469,10 +605,23 @@ impl ArtClient {
             return Err(Error::Other(format!("Kein Bild: {url}")));
         }
         let etag = header(header::ETAG).map(str::to_string);
+        let announced = resp.content_length();
         Ok(Fetched::Image {
-            bytes: resp.bytes()?.to_vec(),
+            bytes: read_image(&mut resp, announced)?,
             etag,
         })
+    }
+}
+
+/// What an answer says about the key it was asked with. Twitch, where IGDB
+/// signs in, answers 400 or 403 to a wrong id or secret.
+fn key_check<T>(answer: &Result<T>) -> KeyCheck {
+    match answer {
+        Ok(_) => KeyCheck::Valid,
+        Err(Error::Http(e)) if matches!(e.status().map(|s| s.as_u16()), Some(400 | 401 | 403)) => {
+            KeyCheck::Invalid
+        }
+        Err(_) => KeyCheck::Unreachable,
     }
 }
 
@@ -1052,6 +1201,108 @@ mod tests {
             art.fetch(&url, Some("\"v0\"")).unwrap(),
             Fetched::Image { .. }
         ));
+    }
+
+    /// Answers one request with `head` and then `body`.
+    fn serve(head: &str, body: Vec<u8>) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", server.local_addr().unwrap());
+        let head = format!("HTTP/1.1 {head}\r\nConnection: close\r\n\r\n");
+        std::thread::spawn(move || {
+            let (mut stream, _) = server.accept().unwrap();
+            let lines = BufReader::new(&stream).lines();
+            lines
+                .take_while(|l| l.as_ref().is_ok_and(|l| !l.is_empty()))
+                .count();
+            // The client may hang up before it has everything.
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&body);
+        });
+        url
+    }
+
+    #[test]
+    fn stops_at_images_that_are_too_large() {
+        let art = ArtClient::new(ArtworkKeys::default());
+        let refused = |url: String| {
+            let e = art.fetch(&url, None).err().unwrap();
+            assert_eq!(e.to_string(), "Das Bild ist größer als 25 MB");
+        };
+        let max = MAX_IMAGE_BYTES as usize;
+        let header = format!("200 OK\r\nContent-Length: {}", max + 1);
+        refused(serve(&header, vec![]));
+        refused(serve("200 OK", vec![0; max + 1]));
+        assert!(art.fetch(&serve("200 OK", vec![0; max]), None).is_ok());
+    }
+
+    #[test]
+    fn tells_a_wrong_key_from_a_service_that_is_down() {
+        let art = ArtClient::new(ArtworkKeys::default());
+        let check = |url: String| {
+            let answer = art.http.get(url).send().and_then(|r| r.error_for_status());
+            key_check(&answer.map_err(Error::from))
+        };
+        assert_eq!(check(serve("200 OK", vec![])), KeyCheck::Valid);
+        for status in ["400 Bad Request", "401 Unauthorized", "403 Forbidden"] {
+            assert_eq!(check(serve(status, vec![])), KeyCheck::Invalid);
+        }
+        assert_eq!(check(serve("503 Down", vec![])), KeyCheck::Unreachable);
+        assert_eq!(check("http://127.0.0.1:1/".into()), KeyCheck::Unreachable);
+        assert!(art.check_keys().steamgriddb.is_none() && art.check_keys().igdb.is_none());
+    }
+
+    #[test]
+    fn keys_are_kept_replaced_or_removed() {
+        let key = |s: &str| Some(s.to_string());
+        let old = ArtworkKeys {
+            steamgriddb: key("a"),
+            igdb_client_id: key("b"),
+            igdb_client_secret: key("c"),
+        };
+        let new = ArtworkKeys {
+            steamgriddb: None,
+            igdb_client_id: key(" new "),
+            igdb_client_secret: key(""),
+        };
+        let keys = old.with(new);
+        assert_eq!(keys.steamgriddb, key("a"));
+        assert_eq!(keys.igdb_client_id, key("new"));
+        assert_eq!(keys.igdb_client_secret, None);
+    }
+
+    #[test]
+    fn only_images_of_the_services() {
+        for url in [
+            "https://shared.steamstatic.com/a.jpg",
+            "https://cdn1.epicgames.com/a",
+            "https://images.igdb.com/a.jpg",
+            "https://cdn2.steamgriddb.com/a.png",
+        ] {
+            assert!(is_service_image(url), "{url}");
+        }
+        for url in [
+            "http://images.igdb.com/a.jpg",
+            "https://images.igdb.com.example.org/a.jpg",
+            "https://evilsteamstatic.com/a.jpg",
+            "https://127.0.0.1/a.jpg",
+            "file:///C:/a.jpg",
+            "",
+        ] {
+            assert!(!is_service_image(url), "{url}");
+        }
+        // The interface may show exactly these.
+        let conf = include_str!("../../../src-tauri/tauri.conf.json");
+        let conf: Value = serde_json::from_str(conf).unwrap();
+        let csp = conf["app"]["security"]["csp"].as_str().unwrap();
+        let rule = csp.split(';').find(|r| r.trim().starts_with("img-src"));
+        let shown: Vec<_> = rule
+            .unwrap()
+            .split_whitespace()
+            .filter_map(|s| s.strip_prefix("https:"))
+            .map(|s| s.trim_start_matches('/'))
+            .collect();
+        assert_eq!(shown, IMAGE_HOSTS);
     }
 
     #[test]

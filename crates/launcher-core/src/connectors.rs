@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::epic::{self, EpicPaths};
+use crate::error::{Error, Result};
 use crate::folders::{Choice, GameFolder, process_exe_of, scan_folder};
 use crate::locate::{riot_product_info, steam_roots, vdf_values};
 use crate::model::{Game, GameSource, Platform};
@@ -47,7 +48,22 @@ pub struct InstalledGame {
     pub exes: Vec<String>,
 }
 
+/// A found game to import, with what the user corrected.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pick {
+    /// [`InstalledGame::key`] of the find.
+    pub id: String,
+    pub platform: Option<Platform>,
+    pub exe: Option<String>,
+}
+
 impl InstalledGame {
+    /// Identifies the game among everything a scan finds.
+    pub fn key(&self) -> String {
+        format!("{}:{}", self.store().as_str(), self.platform_id)
+    }
+
     pub fn dir_id(dir: &str) -> String {
         let dir = dir.replace('/', "\\");
         format!("dir:{}", dir.trim_end_matches('\\').to_lowercase())
@@ -104,7 +120,11 @@ impl InstalledGame {
         if let Some(platform) = choice.platform {
             self.relabel(platform);
         }
-        if let Some(exe) = choice.exe.as_deref().filter(|e| Path::new(e).is_file()) {
+        let current = self.launch_parts().0;
+        if let Some(exe) = choice.exe.as_deref()
+            && exe != current
+            && is_exe(exe)
+        {
             self.pick_exe(exe);
         }
     }
@@ -126,6 +146,32 @@ impl InstalledGame {
             ),
         }
     }
+}
+
+fn is_exe(path: &str) -> bool {
+    let path = Path::new(path);
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+        && path.is_file()
+}
+
+/// The picked games as the last scan found them. Service and exe can only be
+/// corrected for games from a folder, everything else comes from the scan.
+pub fn picked(found: &[InstalledGame], picks: &[Pick]) -> Result<Vec<InstalledGame>> {
+    let pick = |p: &Pick| {
+        let mut game = found.iter().find(|g| g.key() == p.id)?.clone();
+        if game.is_loose() {
+            game.choose(&Choice {
+                platform: p.platform,
+                exe: p.exe.clone(),
+            });
+        }
+        Some(game)
+    };
+    picks
+        .iter()
+        .map(|p| pick(p).ok_or_else(|| Error::Other("Bitte die Launcher neu einlesen".into())))
+        .collect()
 }
 
 /// The launchers this module can read.
@@ -1138,6 +1184,34 @@ mod tests {
         assert_eq!(g.launch_parts().0, other);
         assert_eq!(g.process_exe.as_deref(), Some("bar.exe"));
         assert_eq!(g.exes.len(), 2);
+    }
+
+    #[test]
+    fn imports_only_what_was_found() {
+        let (tmp, folder) = foo_folder();
+        let steam = parse_appmanifest(ACF, Path::new("x")).unwrap();
+        let mut found = scan(&[], &[folder]).games;
+        found.push(steam.clone());
+        let pick = |g: &InstalledGame, exe: &Path| Pick {
+            id: g.key(),
+            platform: Some(Platform::Ea),
+            exe: Some(exe.to_string_lossy().into_owned()),
+        };
+        let exe = tmp.path().join("Foo/other.exe");
+        std::fs::write(&exe, "x").unwrap();
+        let script = tmp.path().join("Foo/other.bat");
+        std::fs::write(&script, "x").unwrap();
+
+        let games = picked(&found, &[pick(&found[0], &exe), pick(&steam, &exe)]).unwrap();
+        assert_eq!(games[0].platform, Platform::Ea);
+        assert_eq!(games[0].launch_parts().0, exe.to_string_lossy());
+        // Steam knows its games better.
+        assert_eq!(games[1], steam);
+        for path in [&script, &tmp.path().join("missing.exe")] {
+            let game = picked(&found, &[pick(&found[0], path)]).unwrap().remove(0);
+            assert_eq!(game.launch, found[0].launch);
+        }
+        assert!(picked(&found, &[Pick::default()]).is_err());
     }
 
     #[test]

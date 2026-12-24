@@ -9,7 +9,10 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::artwork::{ArtClient, ArtKind, ArtOption, Fetched, fit_image, same_picture};
+use crate::artwork::{
+    ArtClient, ArtKind, ArtOption, Fetched, fit_image, image_extension, is_service_image,
+    same_picture,
+};
 use crate::error::{Error, IoContext, Result};
 use crate::library::Library;
 use crate::model::{ArtOrigin, ArtVersion, Game};
@@ -26,7 +29,6 @@ pub struct CoverStore<'a> {
 /// An image to store for a game.
 struct NewImage {
     bytes: Vec<u8>,
-    ext: String,
     origin: ArtOrigin,
     /// Picked by the user, so the background check leaves it alone.
     chosen: bool,
@@ -42,12 +44,15 @@ impl CoverStore<'_> {
         url: &str,
         source: &str,
     ) -> Result<Game> {
+        let refused = || Error::Other(format!("Kein Bild: {url}"));
+        if !is_service_image(url) {
+            return Err(refused());
+        }
         let Fetched::Image { bytes, etag } = art.fetch(url, None)? else {
-            return Err(Error::Other(format!("Kein Bild: {url}")));
+            return Err(refused());
         };
         let image = NewImage {
             bytes,
-            ext: ext_of(url).into(),
             origin: ArtOrigin {
                 source: Some(source.into()),
                 url: Some(url.into()),
@@ -59,10 +64,9 @@ impl CoverStore<'_> {
     }
 
     /// Uses an image of the user's own.
-    pub fn choose_own(&self, id: i64, kind: ArtKind, name: &str, bytes: Vec<u8>) -> Result<Game> {
+    pub fn choose_own(&self, id: i64, kind: ArtKind, bytes: Vec<u8>) -> Result<Game> {
         let image = NewImage {
             bytes,
-            ext: ext_of(name).into(),
             origin: ArtOrigin {
                 source: Some(OWN_IMAGE.into()),
                 ..Default::default()
@@ -129,7 +133,6 @@ impl CoverStore<'_> {
             Fetched::Image { bytes, etag } => {
                 let image = NewImage {
                     bytes,
-                    ext: ext_of(&option.url).into(),
                     origin: ArtOrigin {
                         source: Some(option.source.clone()),
                         url: Some(option.url.clone()),
@@ -154,7 +157,7 @@ impl CoverStore<'_> {
         image: NewImage,
         expected: Option<Option<i64>>,
     ) -> Result<Game> {
-        let path = self.new_path(id, kind, &image.ext);
+        let path = self.new_path(id, kind, image_extension(&image.bytes)?);
         let bytes = fit_image(&image.bytes, &path, kind).unwrap_or(image.bytes);
         let versions = self.lib.lock().unwrap().art_versions(id, kind)?;
         let known = versions.into_iter().find(|v| {
@@ -238,15 +241,6 @@ fn may_replace(kind: ArtKind, current: Option<&str>, candidate: &str) -> bool {
     rank(Some(candidate)) <= rank(current)
 }
 
-fn ext_of(s: &str) -> &'static str {
-    let lower = s.to_ascii_lowercase();
-    let clean = lower.split(['?', '#']).next().unwrap_or("");
-    ["png", "webp", "jpeg", "gif"]
-        .into_iter()
-        .find(|e| clean.ends_with(&format!(".{e}")))
-        .unwrap_or("jpg")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -266,7 +260,6 @@ mod tests {
     fn found(bytes: Vec<u8>) -> NewImage {
         NewImage {
             bytes,
-            ext: "png".into(),
             origin: ArtOrigin {
                 source: Some("Steam".into()),
                 url: Some("https://x/c.png".into()),
@@ -341,7 +334,7 @@ mod tests {
         let expected = Some(checked.map(|c| c.id));
 
         // Picked while the check was still downloading.
-        let own = store.choose_own(id, COVER, "a.png", picture(120)).unwrap();
+        let own = store.choose_own(id, COVER, picture(120)).unwrap();
         let after = store
             .store(id, COVER, found(picture(200)), expected)
             .unwrap();
@@ -370,10 +363,10 @@ mod tests {
             dir: dir.path().into(),
         };
         let a = store.store(id, COVER, found(picture(0)), None).unwrap();
-        let b = store.choose_own(id, COVER, "b.png", picture(2)).unwrap();
+        let b = store.choose_own(id, COVER, picture(2)).unwrap();
         assert_ne!(a.cover_path, b.cover_path);
         // Picking the first one's exact bytes reuses its file.
-        let c = store.choose_own(id, COVER, "a.png", picture(0)).unwrap();
+        let c = store.choose_own(id, COVER, picture(0)).unwrap();
         assert_eq!(a.cover_path, c.cover_path);
         assert_eq!(files(dir.path()), 2);
     }
@@ -386,9 +379,7 @@ mod tests {
             dir: dir.path().into(),
         };
         for i in 0..KEEP_PREVIOUS as u8 + 3 {
-            store
-                .choose_own(id, COVER, "x.png", picture(i * 15))
-                .unwrap();
+            store.choose_own(id, COVER, picture(i * 15)).unwrap();
         }
         assert_eq!(files(dir.path()), KEEP_PREVIOUS + 1);
         let lib = lib.lock().unwrap();
@@ -411,8 +402,22 @@ mod tests {
     }
 
     #[test]
-    fn extensions() {
-        assert_eq!(ext_of("https://x/a.PNG?t=1"), "png");
-        assert_eq!(ext_of("https://x/abc"), "jpg");
+    fn refused_images_change_nothing() {
+        let (dir, lib, id) = library();
+        let store = CoverStore {
+            lib: &lib,
+            dir: dir.path().into(),
+        };
+        let own = store.choose_own(id, COVER, picture(0)).unwrap();
+        assert!(own.cover_path.as_ref().unwrap().ends_with(".png"));
+        for bytes in [&b""[..], b"<html>", b"MZ\x90\0"] {
+            assert!(store.choose_own(id, COVER, bytes.to_vec()).is_err());
+        }
+        let art = ArtClient::new(Default::default());
+        let url = "https://example.org/c.png";
+        assert!(store.choose_url(&art, id, COVER, url, "Steam").is_err());
+        let game = lib.lock().unwrap().game(id).unwrap();
+        assert_eq!(game.cover_path, own.cover_path);
+        assert_eq!(files(dir.path()), 1);
     }
 }

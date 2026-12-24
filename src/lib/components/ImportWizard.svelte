@@ -41,6 +41,7 @@
     const paths = candidates.filter((c) => selected[c.path]).map((c) => c.path);
     if (!paths.length) return;
     importing = true;
+    app.progress = null;
     try {
       const report = await api.importShortcuts(paths);
       for (const g of report.imported) app.upsert(g);
@@ -144,7 +145,7 @@
     <span class="spacer"></span>
     <button class="btn big" onclick={() => (app.screen = { kind: "library" })}>{t("Abbrechen")}</button>
     <button class="btn big primary" disabled={!count || importing} onclick={doImport}>
-      {importing ? t("Wird verschoben …") : t("{n} verschieben", { n: count })}
+      {importing ? (app.progress ? t("{done} von {total} verschoben …", { ...app.progress }) : t("Wird verschoben …")) : t("{n} verschieben", { n: count })}
       <Icon name="arrowRight" />
     </button>
   </footer>

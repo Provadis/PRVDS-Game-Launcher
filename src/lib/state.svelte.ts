@@ -53,6 +53,9 @@ class AppState {
   /** Bookmarks are opening (`startsAt` null) or the game is about to start. */
   launching = $state<{ gameId: number; startsAt: number | null } | null>(null);
 
+  /** How far an import from the desktop or the way back there is. */
+  progress = $state<{ done: number; total: number } | null>(null);
+
   visible = $derived(this.visibleIds.map((id) => this.byId.get(id)).filter((g): g is Game => !!g));
 
   async load() {
