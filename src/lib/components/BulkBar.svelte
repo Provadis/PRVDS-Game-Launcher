@@ -1,9 +1,9 @@
 <script lang="ts">
   // Edits all marked games together.
-  import { t } from "$lib/i18n.svelte";
-  import { selection } from "$lib/selection.svelte";
-  import { app } from "$lib/state.svelte";
-  import { STATUSES, type BulkAction, type Status } from "$lib/types";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { selection } from "#lib/selection.svelte.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import { STATUSES, type BulkAction, type Status } from "#lib/types.ts";
   import Icon from "./Icon.svelte";
 
   type Menu = "tag" | "collection" | "status";

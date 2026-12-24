@@ -1,7 +1,7 @@
 <script lang="ts">
   import { convertFileSrc } from "@tauri-apps/api/core";
-  import { placeholderColors } from "$lib/format";
-  import { platformLabel, type Game } from "$lib/types";
+  import { placeholderColors } from "#lib/format.ts";
+  import { platformLabel, type Game } from "#lib/types.ts";
 
   let {
     game,

@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
+  import { t } from "#lib/i18n.svelte.ts";
   import { untrack } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { api } from "$lib/api";
-  import { app } from "$lib/state.svelte";
-  import type { Bookmark, BookmarkKind, Game } from "$lib/types";
+  import { api } from "#lib/api.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import type { Bookmark, BookmarkKind, Game } from "#lib/types.ts";
   import Icon from "./Icon.svelte";
 
   let { game, bookmark, onclose }: { game: Game; bookmark: Bookmark | null; onclose: () => void } = $props();

@@ -1,7 +1,7 @@
 <script lang="ts">
   // The games of a switcher on a board, to take single ones out.
-  import { t } from "$lib/i18n.svelte";
-  import { FLOWS, sizesFor, type Flow, type Game, type TileSize } from "$lib/types";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { FLOWS, sizesFor, type Flow, type Game, type TileSize } from "#lib/types.ts";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
 

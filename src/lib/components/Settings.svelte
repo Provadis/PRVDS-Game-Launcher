@@ -1,19 +1,19 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api } from "$lib/api";
-  import { app } from "$lib/state.svelte";
-  import type { Settings, UpdateChannel, UpdateCheck } from "$lib/types";
-  import { autoCheckUpdates, setAutoCheckUpdates, setUpdateChannel, updateChannel } from "$lib/updates";
-  import { setSyncLaunchersOnStart, setTidyDesktopShortcuts, syncLaunchersOnStart, tidyDesktop, tidyDesktopShortcuts } from "$lib/launchers";
-  import { autoUpdateArt, setAutoUpdateArt } from "$lib/artwork";
-  import { boardAuraOn, setBoardAura } from "$lib/aura";
-  import { readPref, writePref } from "$lib/prefs";
-  import { appearance } from "$lib/theme.svelte";
-  import { i18n, setLang, t } from "$lib/i18n.svelte";
+  import { api } from "#lib/api.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import type { Settings, UpdateChannel, UpdateCheck } from "#lib/types.ts";
+  import { autoCheckUpdates, setAutoCheckUpdates, setUpdateChannel, updateChannel } from "#lib/updates.ts";
+  import { setSyncLaunchersOnStart, setTidyDesktopShortcuts, syncLaunchersOnStart, tidyDesktop, tidyDesktopShortcuts } from "#lib/launchers.ts";
+  import { autoUpdateArt, setAutoUpdateArt } from "#lib/artwork.ts";
+  import { boardAuraOn, setBoardAura } from "#lib/aura.ts";
+  import { readPref, writePref } from "#lib/prefs.ts";
+  import { appearance } from "#lib/theme.svelte.ts";
+  import { i18n, setLang, t } from "#lib/i18n.svelte.ts";
   import GameFolders from "./GameFolders.svelte";
   import Appearance from "./Appearance.svelte";
   import Backups from "./Backups.svelte";
-  import { suggestions as daily } from "$lib/suggestions.svelte";
+  import { suggestions as daily } from "#lib/suggestions.svelte.ts";
   import Icon from "./Icon.svelte";
 
   let settings = $state<Settings | null>(null);

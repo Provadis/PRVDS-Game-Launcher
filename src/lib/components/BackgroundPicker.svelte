@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
+  import { t } from "#lib/i18n.svelte.ts";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { api } from "$lib/api";
-  import { app } from "$lib/state.svelte";
-  import type { BackgroundPreset, BoardBackground } from "$lib/types";
+  import { api } from "#lib/api.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import type { BackgroundPreset, BoardBackground } from "#lib/types.ts";
   import BoardBackdrop from "./BoardBackdrop.svelte";
   import Icon from "./Icon.svelte";
 

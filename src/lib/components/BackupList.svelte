@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
-  import { formatBytes, formatDateTime } from "$lib/format";
-  import type { BackupInfo } from "$lib/types";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { formatBytes, formatDateTime } from "#lib/format.ts";
+  import type { BackupInfo } from "#lib/types.ts";
   import Icon from "./Icon.svelte";
 
   let { backups, busy, onrestore }: { backups: BackupInfo[]; busy: boolean; onrestore: (b: BackupInfo) => void } = $props();

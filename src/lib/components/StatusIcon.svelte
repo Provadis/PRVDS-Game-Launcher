@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { STATUSES, statusLabel, type Status } from "$lib/types";
+  import { STATUSES, statusLabel, type Status } from "#lib/types.ts";
   import Icon from "./Icon.svelte";
 
   let { status, size = 13 }: { status: Status; size?: number } = $props();

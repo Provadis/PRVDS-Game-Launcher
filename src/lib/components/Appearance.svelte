@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
-  import { accentVars, appearance, hexToRgb, THEMES } from "$lib/theme.svelte";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { accentVars, appearance, hexToRgb, THEMES } from "#lib/theme.svelte.ts";
   import Icon from "./Icon.svelte";
 
   let shownAccent = $derived(accentVars(hexToRgb(appearance.accent)!, appearance.theme)["--accent"]);

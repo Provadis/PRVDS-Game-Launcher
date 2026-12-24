@@ -331,9 +331,8 @@ fn fingerprint(conn: &Connection) -> Result<u64> {
         let mut stmt = conn.prepare(&format!("SELECT * FROM \"{table}\" ORDER BY rowid"))?;
         let columns: Vec<usize> = stmt
             .column_names()
-            .iter()
             .enumerate()
-            .filter(|(_, c)| **c != "art_checked_at")
+            .filter(|(_, c)| *c != "art_checked_at")
             .map(|(i, _)| i)
             .collect();
         let mut rows = stmt.query([])?;

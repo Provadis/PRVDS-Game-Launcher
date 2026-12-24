@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
+  import { t } from "#lib/i18n.svelte.ts";
   import { onMount } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { api } from "$lib/api";
-  import { app } from "$lib/state.svelte";
-  import { placeholderColors } from "$lib/format";
-  import { platformLabel, PLATFORMS, type LauncherCandidate, type Platform } from "$lib/types";
-  import { tidyDesktop, tidyDesktopShortcuts } from "$lib/launchers";
+  import { api } from "#lib/api.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import { placeholderColors } from "#lib/format.ts";
+  import { platformLabel, PLATFORMS, type LauncherCandidate, type Platform } from "#lib/types.ts";
+  import { tidyDesktop, tidyDesktopShortcuts } from "#lib/launchers.ts";
   import Icon from "./Icon.svelte";
   import ImportTabs from "./ImportTabs.svelte";
   import "./wizard.css";

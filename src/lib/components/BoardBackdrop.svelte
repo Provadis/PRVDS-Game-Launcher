@@ -1,6 +1,6 @@
 <script lang="ts">
   import { convertFileSrc } from "@tauri-apps/api/core";
-  import type { BoardBackground } from "$lib/types";
+  import type { BoardBackground } from "#lib/types.ts";
 
   // A board's background: a built-in scene drawn with CSS/SVG (free to use,
   // made for this app), or the user's own picture or video.

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { t } from "$lib/i18n.svelte";
-  import { app } from "$lib/state.svelte";
-  import { selection } from "$lib/selection.svelte";
+  import { t } from "#lib/i18n.svelte.ts";
+  import { app } from "#lib/state.svelte.ts";
+  import { selection } from "#lib/selection.svelte.ts";
   import Icon from "./Icon.svelte";
 </script>
 
