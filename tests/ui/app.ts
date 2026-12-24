@@ -2,45 +2,6 @@
 import { expect, test as base, type Page } from "@playwright/test";
 import type { Game } from "../../src/lib/types";
 
-export function game(id: number, name: string, more: Partial<Game> = {}): Game {
-  return {
-    id,
-    name,
-    platform: "other",
-    storePlatform: null,
-    platformId: null,
-    shortcutPath: `C:\\Data\\Shortcuts\\${name}.lnk`,
-    originalPath: `C:\\Users\\Ali\\Desktop\\${name}.lnk`,
-    journalId: `j${id}`,
-    launchTarget: null,
-    launchArgs: null,
-    source: "desktop",
-    installed: true,
-    installDir: null,
-    processExe: null,
-    coverPath: null,
-    heroPath: null,
-    addedAt: 1_700_000_000 + id,
-    lastPlayed: null,
-    playCount: 0,
-    playtimeSecs: 0,
-    favorite: false,
-    hidden: false,
-    genre: null,
-    releaseYear: null,
-    developer: null,
-    summary: null,
-    tags: [],
-    collections: [],
-    bookmarks: [],
-    launchWithBookmarks: false,
-    status: "none",
-    notes: "",
-    sizeBytes: null,
-    ...more,
-  };
-}
-
 /** What a command answers: a value, or a function given as text, which runs in
  * the page as `(args, state) => …`. */
 type Answers = Record<string, unknown>;
@@ -142,3 +103,4 @@ export const emit = (page: Page, event: string, payload: unknown) =>
   page.evaluate(([e, p]) => (window as any).listeners[e as string]({ event: e, id: 0, payload: p }), [event, payload]);
 
 export { expect };
+export { game } from "./game";

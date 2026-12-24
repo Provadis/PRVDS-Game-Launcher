@@ -11,6 +11,14 @@ license.workspace = true
 # see https://github.com/rust-lang/cargo/issues/8519
 name = "prvds_game_launcher_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+# Tests are in tests/, see build.rs.
+test = false
+doctest = false
+
+[[bin]]
+name = "prvds-game-launcher"
+path = "src/main.rs"
+test = false
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -28,3 +36,8 @@ tauri-plugin-updater = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
 time = { version = "0.3", features = ["formatting"] }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+serde_ignored = "0.1"
+tempfile = "3"

@@ -42,14 +42,22 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Starts logging and opens the app's data.
     pub fn init(version: &str) -> Result<Self, Box<dyn std::error::Error>> {
         // %APPDATA%\PRVDS\GameLauncher on Windows.
         let data_dir = dirs::data_dir()
             .ok_or("Kein Datenordner gefunden")?
             .join("PRVDS")
             .join("GameLauncher");
-        std::fs::create_dir_all(data_dir.join("covers"))?;
+        std::fs::create_dir_all(&data_dir)?;
         crate::logs::init(data_dir.join("logs"), version);
+        Self::open(data_dir)
+    }
+
+    /// A library that can't be opened or a damaged journal is no error here:
+    /// the interface tells about it (`problem`, `journal_notice`).
+    pub fn open(data_dir: PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
+        std::fs::create_dir_all(data_dir.join("covers"))?;
         let importer = Importer::new(data_dir.join("Shortcuts"), data_dir.join("journal.json"))?;
         let journal_notice = recover_journal(&importer);
         let backups = Backups::new(data_dir.join("backups"));
