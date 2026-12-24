@@ -677,4 +677,6 @@ export const en: Record<string, string> = {
   "Die Verknüpfung von „{name}“ fehlt im App-Ordner und kann nicht zurück auf den Desktop. Trotzdem aus der Bibliothek entfernen? Spielzeit und Tags gehen verloren.":
     "The shortcut of “{name}” is missing from the app folder and can't go back to the desktop. Remove the game from the library anyway? Playtime and tags will be lost.",
   "Später": "Later",
+  "Diese Bibliothek stammt aus einer neueren Version der App. Installiere die neueste Version oder stelle eine Sicherung wieder her.":
+    "This library comes from a newer version of the app. Install the latest version or restore a backup.",
 };

@@ -49,7 +49,7 @@
   <div class="box">
     <h1>{t("Die Bibliothek lässt sich nicht öffnen")}</h1>
     <p>{t("Deine Daten sind nicht gelöscht. Du kannst es noch einmal versuchen oder eine Sicherung wiederherstellen. Die bisherige Datei bleibt dabei im Datenordner erhalten.")}</p>
-    <p class="error">{problem}</p>
+    <p class="error">{t(problem)}</p>
     <h2>{t("Sicherungen")}</h2>
     {#if backups.length}
       <BackupList {backups} {busy} onrestore={restore} />

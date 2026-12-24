@@ -21,6 +21,9 @@ use crate::util::{file_name_of, path_starts_with};
 
 pub const START_TIMEOUT: i64 = 180;
 pub const END_GRACE: i64 = 20;
+/// A game that shows up this long after a launch, say because the store
+/// updated it first, still belongs to that launch.
+pub const LATE_START: i64 = 2 * 3600;
 /// Running sessions are saved this often.
 pub const SAVE_INTERVAL: i64 = 300;
 /// A longer gap between two looks at the processes counts as standby.
@@ -62,21 +65,27 @@ impl Matcher {
         m.is_usable().then_some(m)
     }
 
-    /// How well a process fits: exe name beats folder, a deeper folder beats
-    /// a shallower one. `None` when it does not match.
-    fn score(&self, p: &ProcInfo) -> Option<usize> {
+    /// How well a process fits. `None` when it does not match.
+    fn fit(&self, p: &ProcInfo) -> Option<Fit> {
         if !self.matches(p) {
             return None;
         }
         let exe_name = p.exe.as_deref().map(file_name_of).unwrap_or(&p.name);
-        if self
+        let named = self
             .exe_name
             .as_deref()
-            .is_some_and(|w| exe_name.eq_ignore_ascii_case(w))
-        {
-            return Some(usize::MAX);
-        }
-        Some(self.install_dir.as_deref().map_or(0, str::len))
+            .is_some_and(|w| exe_name.eq_ignore_ascii_case(w));
+        Some(match (&self.install_dir, &p.exe) {
+            (Some(dir), Some(exe)) if path_starts_with(exe, dir) => {
+                if named {
+                    Fit::Both(dir.len())
+                } else {
+                    Fit::Folder(dir.len())
+                }
+            }
+            (Some(_), Some(_)) => Fit::NameElsewhere,
+            _ => Fit::Name,
+        })
     }
 
     pub fn matches(&self, p: &ProcInfo) -> bool {
@@ -110,6 +119,19 @@ impl Matcher {
             _ => false,
         }
     }
+}
+
+/// How well a process fits a game, worst first. A deeper folder beats a
+/// shallower one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Fit {
+    /// The right exe name, but outside the game's folder. Names like
+    /// `Game.exe` are common, so any other clue is better.
+    NameElsewhere,
+    Folder(usize),
+    /// The right exe name, and nothing known about the folder.
+    Name,
+    Both(usize),
 }
 
 fn path_key(path: &str) -> String {
@@ -149,7 +171,8 @@ fn is_specific_dir(dir: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum TrackerEvent {
-    /// `detected`: the game was not started through the app.
+    /// `detected`: the game was not started through the app, so the start is
+    /// not counted yet.
     #[serde(rename_all = "camelCase")]
     Started {
         game_id: i64,
@@ -233,6 +256,9 @@ pub struct Tracker {
     /// Sessions from before the app was restarted, until the first look at
     /// the processes tells whether they go on.
     unfinished: Vec<OpenSession>,
+    /// Launches that were given up on, with their time: the game may still
+    /// show up, and was counted already.
+    late: HashMap<i64, i64>,
     last_tick: Option<i64>,
 }
 
@@ -246,6 +272,7 @@ impl Tracker {
         if !matcher.is_usable() {
             return;
         }
+        self.late.remove(&game_id);
         self.watches
             .entry(game_id)
             .or_insert(Watch::new(matcher, now, None, now));
@@ -301,9 +328,43 @@ impl Tracker {
     /// too: a game started elsewhere may not have been noticed yet.
     pub fn is_active(&self, game_id: i64, matcher: &Matcher, procs: &[ProcInfo]) -> bool {
         self.watches.contains_key(&game_id)
-            || matcher
-                .for_detection()
-                .is_some_and(|m| procs.iter().any(|p| m.matches(p) && !self.is_helper(p)))
+            || matcher.for_detection().is_some_and(|m| {
+                let own = Some((game_id, &m));
+                procs
+                    .iter()
+                    .any(|p| !self.is_helper(p) && self.owner(p, own) == Some(game_id))
+            })
+    }
+
+    /// The one game a process belongs to, so it never counts for two. `extra`
+    /// is a game that may not be in the library list yet.
+    fn owner(&self, p: &ProcInfo, extra: Option<(i64, &Matcher)>) -> Option<i64> {
+        let watched = |id: &i64| {
+            self.watches.contains_key(id) || self.unfinished.iter().any(|s| s.game_id == *id)
+        };
+        let others = self.library.iter().map(|(id, m)| (*id, m)).chain(extra);
+        let fits: Vec<(Fit, bool, i64)> = self
+            .watches
+            .iter()
+            .map(|(id, w)| (*id, &w.matcher))
+            .chain(others.filter(|(id, _)| !self.watches.contains_key(id)))
+            .filter_map(|(id, m)| Some((m.fit(p)?, watched(&id), id)))
+            .collect();
+        let best = |fits: &mut dyn Iterator<Item = &(Fit, bool, i64)>| {
+            fits.max_by_key(|&&(fit, watched, id)| (fit, watched, std::cmp::Reverse(id)))
+                .copied()
+        };
+        let first = best(&mut fits.iter())?;
+        if first.0 == Fit::Name && !first.1 {
+            // Runs from the folder of a game that was just started.
+            let mut started = fits
+                .iter()
+                .filter(|(fit, watched, _)| *watched && matches!(fit, Fit::Folder(_)));
+            if let Some((_, _, id)) = best(&mut started) {
+                return Some(id);
+            }
+        }
+        Some(first.2)
     }
 
     pub fn tick(&mut self, procs: &[ProcInfo], now: i64) -> Vec<TrackerEvent> {
@@ -322,11 +383,15 @@ impl Tracker {
                 w.slept += gap;
             }
         }
-        let mut events = self.pick_up(procs, now);
-        events.extend(self.detect(procs, now));
+        let owned: Vec<(i64, &ProcInfo)> = procs
+            .iter()
+            .filter_map(|p| Some((self.owner(p, None)?, p)))
+            .collect();
+        let mut events = self.pick_up(&owned, now);
+        events.extend(self.detect(&owned, now));
         let mut done = Vec::new();
         for (&game_id, w) in self.watches.iter_mut() {
-            let seen = procs.iter().any(|p| w.matcher.matches(p));
+            let seen = owned.iter().any(|(id, _)| *id == game_id);
             match (w.started_at, seen) {
                 (None, true) => {
                     *w = Watch::new(w.matcher.clone(), w.launched_at, Some(now), now);
@@ -340,6 +405,7 @@ impl Tracker {
                 }
                 (None, false) if now - w.launched_at - w.slept > START_TIMEOUT => {
                     events.push(TrackerEvent::NotDetected { game_id });
+                    self.late.insert(game_id, w.launched_at);
                     done.push(game_id);
                 }
                 (Some(_), true) => {
@@ -380,7 +446,7 @@ impl Tracker {
 
     /// Continues unfinished sessions whose game still runs, and ends the rest
     /// where they were last saved.
-    fn pick_up(&mut self, procs: &[ProcInfo], now: i64) -> Vec<TrackerEvent> {
+    fn pick_up(&mut self, owned: &[(i64, &ProcInfo)], now: i64) -> Vec<TrackerEvent> {
         let mut events = Vec::new();
         for s in std::mem::take(&mut self.unfinished) {
             let matcher = self
@@ -389,10 +455,8 @@ impl Tracker {
                 .find(|(id, _)| *id == s.game_id)
                 .map(|(_, m)| m.clone());
             // A process that started later belongs to a new session.
-            let runs = matcher.as_ref().is_some_and(|m| {
-                procs.iter().any(|p| {
-                    m.matches(p) && p.started.is_none_or(|at| at <= s.seen_at + RESUME_SLACK)
-                })
+            let runs = owned.iter().any(|(id, p)| {
+                *id == s.game_id && p.started.is_none_or(|at| at <= s.seen_at + RESUME_SLACK)
             });
             if let Some(matcher) = matcher.filter(|_| runs)
                 && !self.watches.contains_key(&s.game_id)
@@ -420,23 +484,15 @@ impl Tracker {
     }
 
     /// Starts watching library games that run without having been launched
-    /// here. Each process counts for the one game it fits best, so a game
-    /// in a sub-folder of another game's folder is not counted twice.
-    fn detect(&mut self, procs: &[ProcInfo], now: i64) -> Vec<TrackerEvent> {
+    /// here.
+    fn detect(&mut self, owned: &[(i64, &ProcInfo)], now: i64) -> Vec<TrackerEvent> {
         let mut found: HashMap<i64, i64> = HashMap::new();
-        for p in procs {
-            let best = self
-                .library
-                .iter()
-                .filter_map(|(id, m)| Some((m.score(p)?, *id)))
-                .max_by_key(|&(score, id)| (score, std::cmp::Reverse(id)));
-            if let Some((_, id)) = best {
-                // Count from when the game really started (it may have been
-                // running before the app), but never from the future.
-                let at = p.started.filter(|&s| s > 0 && s <= now).unwrap_or(now);
-                let e = found.entry(id).or_insert(at);
-                *e = (*e).min(at);
-            }
+        for &(id, p) in owned {
+            // Count from when the game really started (it may have been
+            // running before the app), but never from the future.
+            let at = p.started.filter(|&s| s > 0 && s <= now).unwrap_or(now);
+            let e = found.entry(id).or_insert(at);
+            *e = (*e).min(at);
         }
         let mut events = Vec::new();
         for (game_id, at) in found {
@@ -447,10 +503,15 @@ impl Tracker {
                 continue;
             };
             let watch = Watch::new(matcher.clone(), at, Some(at), now);
+            // Launched here, it just took long to start.
+            let late = self
+                .late
+                .remove(&game_id)
+                .is_some_and(|launched| at - launched <= LATE_START);
             events.push(TrackerEvent::Started {
                 game_id,
                 at,
-                detected: true,
+                detected: !late,
                 resumed: false,
                 duration_secs: watch.played,
             });
@@ -815,6 +876,104 @@ mod tests {
                 duration_secs: 0
             }]
         );
+    }
+
+    /// Alpha and Beta, both with a `Game.exe` in a folder of their own.
+    fn same_exe() -> [(i64, Matcher); 2] {
+        [(1, "Alpha"), (2, "Beta")].map(|(id, name)| {
+            let matcher = Matcher {
+                install_dir: Some(format!(r"D:\Spiele\{name}")),
+                exe_name: Some("Game.exe".into()),
+            };
+            (id, matcher)
+        })
+    }
+
+    #[test]
+    fn the_folder_decides_between_equal_exe_names() {
+        let beta = proc(1, r"D:\Spiele\Beta\Game.exe");
+        // Started elsewhere, through the app, and with only the folder known.
+        let mut elsewhere = Tracker::new();
+        elsewhere.set_library(same_exe());
+        let mut launched = Tracker::new();
+        launched.set_library(same_exe());
+        launched.launched(2, same_exe()[1].1.clone(), 0);
+        let mut folder_only = Tracker::new();
+        let mut games = same_exe();
+        games[1].1.exe_name = None;
+        folder_only.set_library(games);
+        for mut t in [elsewhere, launched, folder_only] {
+            assert!(!t.is_active(1, &same_exe()[0].1, std::slice::from_ref(&beta)));
+            assert_eq!(t.tick(std::slice::from_ref(&beta), 10).len(), 1);
+            assert_eq!(t.running(), HashSet::from([2]));
+        }
+        // Alpha was launched but does not run yet: Beta must not count for it.
+        let mut t = Tracker::new();
+        t.set_library(same_exe());
+        t.launched(1, same_exe()[0].1.clone(), 0);
+        t.tick(std::slice::from_ref(&beta), 10);
+        assert_eq!(t.running(), HashSet::from([2]));
+        t.tick(&[beta, proc(2, r"D:\Spiele\Alpha\Game.exe")], 15);
+        assert_eq!(t.running(), HashSet::from([1, 2]));
+    }
+
+    #[test]
+    fn one_clue_is_enough() {
+        let mut t = Tracker::new();
+        let exe = |name: &str| Matcher {
+            install_dir: None,
+            exe_name: Some(name.into()),
+        };
+        t.set_library([(1, matcher()), (2, exe("Hades.exe")), (3, exe("Game.exe"))]);
+        let procs = [
+            proc(1, r"D:\SteamLibrary\steamapps\common\Valheim\valheim.exe"),
+            proc(2, r"E:\Irgendwo\Hades.exe"),
+        ];
+        assert_eq!(t.tick(&procs, 10).len(), 2);
+        // The exe moved out of the folder we know.
+        let mut t = Tracker::new();
+        t.set_library(same_exe().into_iter().take(1));
+        assert_eq!(t.tick(&[proc(1, r"E:\Neu\Game.exe")], 10).len(), 1);
+    }
+
+    #[test]
+    fn a_launched_game_keeps_its_process() {
+        let mut t = Tracker::new();
+        let other = Matcher {
+            install_dir: None,
+            exe_name: Some("valheim.exe".into()),
+        };
+        t.set_library([(1, other), (2, matcher())]);
+        t.launched(2, matcher(), 0);
+        let game = proc(1, r"D:\SteamLibrary\steamapps\common\Valheim\valheim.exe");
+        assert_eq!(t.tick(std::slice::from_ref(&game), 10).len(), 1);
+        assert_eq!(t.running(), HashSet::from([2]));
+    }
+
+    #[test]
+    fn a_late_start_belongs_to_its_launch() {
+        let game = proc(1, r"D:\SteamLibrary\steamapps\common\Valheim\valheim.exe");
+        let starts = |after: i64| {
+            let mut t = Tracker::new();
+            t.set_library([(1, matcher())]);
+            t.launched(1, matcher(), 0);
+            t.tick(&[], 0);
+            (10..after)
+                .step_by(10)
+                .for_each(|now| drop(t.tick(&[], now)));
+            let first = t.tick(std::slice::from_ref(&game), after).remove(0);
+            let end = after + 600;
+            play(&mut t, &game, after, end);
+            t.tick(&[], end + 30);
+            let second = t.tick(std::slice::from_ref(&game), end + 60).remove(0);
+            [first, second].map(|e| match e {
+                TrackerEvent::Started { detected, .. } => detected,
+                other => panic!("{other:?}"),
+            })
+        };
+        // Playing it again counts, also soon after.
+        assert_eq!(starts(250), [false, true]);
+        assert_eq!(starts(LATE_START + 60), [true, true]);
     }
 
     #[test]
