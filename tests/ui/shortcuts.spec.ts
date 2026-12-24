@@ -18,6 +18,8 @@ test("shortcuts without a game can be taken back or put on the desktop", async (
   await page.screenshot({ path: "test-results/orphans.png" });
   await dialog.getByRole("button", { name: "Hades II: In die Bibliothek" }).click();
   await expect(dialog.getByRole("listitem")).toHaveText([/Valheim/]);
+  // The game may be back on its boards.
+  expect(await calls(page, "list_boards")).toHaveLength(2);
   await dialog.getByRole("button", { name: "Alle auf den Desktop" }).click();
   await expect(dialog).toBeHidden();
   expect(await calls(page, "return_shortcuts")).toEqual([{ ids: ["o1"] }]);

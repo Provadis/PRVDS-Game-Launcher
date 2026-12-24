@@ -20,7 +20,7 @@ impl Library {
 
     pub fn tags(&self) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare(
-            "SELECT name FROM tags WHERE id IN (SELECT tag_id FROM game_tags) ORDER BY name COLLATE NOCASE",
+            "SELECT name FROM tags WHERE id IN (SELECT tag_id FROM game_tags JOIN games g ON g.id = game_id WHERE g.away_since IS NULL) ORDER BY name COLLATE NOCASE",
         )?;
         let rows = stmt
             .query_map([], |r| r.get(0))?
@@ -62,7 +62,8 @@ impl Library {
 
     pub fn collections(&self) -> Result<Vec<Collection>> {
         let mut stmt = self.conn.prepare(
-            "SELECT c.id, c.name, (SELECT COUNT(*) FROM collection_games cg WHERE cg.collection_id = c.id) \
+            "SELECT c.id, c.name, (SELECT COUNT(*) FROM collection_games cg JOIN games g ON g.id = cg.game_id \
+             WHERE cg.collection_id = c.id AND g.away_since IS NULL) \
              FROM collections c ORDER BY c.position, c.id",
         )?;
         let rows = stmt

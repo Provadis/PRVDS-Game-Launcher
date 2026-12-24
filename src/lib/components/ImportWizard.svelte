@@ -45,7 +45,7 @@
     app.progress = null;
     try {
       const report = await api.importShortcuts(paths);
-      for (const g of report.imported) app.upsert(g);
+      await app.welcome(report.imported);
       if (report.failed.length) {
         app.toast(
           t("{n} Verknüpfung(en) konnten nicht verschoben werden: {error}", { n: report.failed.length, error: errorText(report.failed[0].error) }),

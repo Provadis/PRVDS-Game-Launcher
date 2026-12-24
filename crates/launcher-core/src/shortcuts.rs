@@ -143,14 +143,18 @@ impl Shortcuts<'_> {
         report
     }
 
-    /// Imports one shortcut: for the launcher game it belongs to, or as a game
-    /// of its own. The flag says whether the original had to stay.
+    /// Imports one shortcut, for the game it belongs to if that is known
+    /// already (see [`take_in`]). The flag says whether the original had to stay.
     pub fn import(&self, path: &Path, position: Option<IconPosition>) -> Result<(Game, bool)> {
         let candidate =
             scanner::inspect(path).ok_or_else(|| Error::Reason(msg!("Keine Verknüpfung")))?;
         let _pair = self.importer.pair_with_library();
         let entry = self.importer.move_in_at(path, position)?;
-        match take_in(&self.lib(), candidate, &entry) {
+        let game = self
+            .importer
+            .entries()
+            .and_then(|journal| take_in(&self.lib(), &journal, candidate, &entry));
+        match game {
             Ok(game) => Ok((game, entry.original_kept)),
             Err(e) => {
                 // Keep desktop and library consistent: put the shortcut back.
@@ -204,8 +208,8 @@ impl Shortcuts<'_> {
 
     // ---- back to the desktop -------------------------------------------------
 
-    /// Puts a game's shortcut back and removes the game. Launcher games stay,
-    /// only their shortcut goes back.
+    /// Puts a game's shortcut back and takes the game out of the library until it
+    /// is imported again. Launcher games stay, only their shortcut goes back.
     pub fn put_back(&self, id: i64) -> Result<PutBack> {
         let _pair = self.importer.pair_with_library();
         let lib = self.lib();
@@ -218,7 +222,7 @@ impl Shortcuts<'_> {
         if game.source == GameSource::Connector {
             lib.set_desktop_shortcut(id, None, None)?;
         } else {
-            self.covers.remove_files(&lib.delete_game(id)?);
+            lib.put_away(id)?;
         }
         Ok(back)
     }
@@ -333,7 +337,7 @@ impl Shortcuts<'_> {
         let entry = self.orphan_entry(&lib, journal_id)?;
         let candidate = scanner::inspect(Path::new(&entry.stored_path))
             .ok_or_else(|| Error::Reason(msg!("Keine Verknüpfung")))?;
-        take_in(&lib, candidate, &entry)
+        take_in(&lib, &self.importer.entries()?, candidate, &entry)
     }
 
     pub fn put_back_orphan(&self, journal_id: &str) -> Result<PutBack> {
@@ -343,21 +347,48 @@ impl Shortcuts<'_> {
     }
 }
 
-/// Gives a shortcut in the library folder to the launcher game it starts. If
-/// there is none, it becomes a game of its own.
-fn take_in(lib: &Library, candidate: Candidate, entry: &JournalEntry) -> Result<Game> {
-    let owner = lib.games()?.into_iter().find(|g| {
-        g.source == GameSource::Connector
-            && g.journal_id.is_none()
-            && shortcut_matches(&candidate, g)
-    });
+/// Gives a shortcut in the library folder to the game it belongs to: one from a
+/// launcher, one whose shortcut was put back on the desktop before, or one
+/// whose shortcut is lost. If there is none, it becomes a new game.
+fn take_in(
+    lib: &Library,
+    journal: &[JournalEntry],
+    candidate: Candidate,
+    entry: &JournalEntry,
+) -> Result<Game> {
+    let there = stored_ids(journal);
+    let mut waiting = lib.games()?;
+    waiting.retain(|g| g.journal_id.as_deref().is_none_or(|id| !there.contains(id)));
+    waiting.sort_by_key(|g| g.source != GameSource::Connector);
+    waiting.extend(lib.away_games()?);
+    let same_file = |g: &&Game| {
+        g.original_path
+            .as_ref()
+            .is_some_and(|p| p.to_lowercase() == entry.original_path.to_lowercase())
+    };
+    let owner = waiting
+        .iter()
+        .find(|g| shortcut_matches(&candidate, g))
+        .or_else(|| waiting.iter().find(same_file))
+        .map(|g| g.id);
+    let new = new_game(candidate, entry);
     match owner {
-        Some(g) => {
-            lib.set_desktop_shortcut(g.id, Some(&entry.id), Some(&entry.original_path))?;
-            lib.game(g.id)
-        }
-        None => lib.add_game(&new_game(candidate, entry)),
+        Some(id) => lib.give_shortcut(id, &new),
+        None => lib.add_game(&new),
     }
+}
+
+/// Journal entries whose shortcut is in the library folder.
+fn stored_ids(journal: &[JournalEntry]) -> HashSet<&str> {
+    journal
+        .iter()
+        .filter(|e| is_stored(e))
+        .map(|e| &*e.id)
+        .collect()
+}
+
+fn is_stored(e: &JournalEntry) -> bool {
+    e.state == EntryState::Moved && Path::new(&e.stored_path).exists()
 }
 
 /// What is known about a game from its shortcut in the library folder.
@@ -391,9 +422,7 @@ fn is_there(e: &JournalEntry) -> bool {
 }
 
 pub fn shortcut_differences(games: &[Game], journal: &[JournalEntry]) -> ShortcutDifferences {
-    let stored =
-        |e: &&JournalEntry| e.state == EntryState::Moved && Path::new(&e.stored_path).exists();
-    let there: HashSet<&str> = journal.iter().filter(stored).map(|e| &*e.id).collect();
+    let there = stored_ids(journal);
     let used: HashSet<&str> = games
         .iter()
         .filter_map(|g| g.journal_id.as_deref())
@@ -410,7 +439,7 @@ pub fn shortcut_differences(games: &[Game], journal: &[JournalEntry]) -> Shortcu
             .collect(),
         unused: journal
             .iter()
-            .filter(stored)
+            .filter(|e| is_stored(e))
             .filter(|e| !used.contains(&*e.id))
             .map(|e| Orphan {
                 id: e.id.clone(),
@@ -443,6 +472,9 @@ pub fn place_icons(items: impl IntoIterator<Item = PutBack>) {
 mod tests {
     use super::*;
     use crate::backup::{Backups, Reason, set_aside};
+    use crate::boards::{Board, BoardSlot};
+    use crate::connectors::{InstalledGame, Launch};
+    use crate::model::Platform;
     use std::fs;
     use std::sync::Mutex;
 
@@ -610,6 +642,109 @@ mod tests {
         assert_eq!(s.shortcuts().put_back(id).unwrap().path, path);
         assert!(path.exists());
         assert_eq!(s.names(), ["Hades II"]);
+    }
+
+    /// A board with a field of the given games, next to each other.
+    fn board_with(lib: &Library, games: &[i64]) -> Board {
+        let mut board = lib.create_board("Abend").unwrap();
+        board.fields[0].slots = (0..).zip(games).map(|(col, &g)| slot(col, g)).collect();
+        lib.save_board(&board).unwrap()
+    }
+
+    fn slot(col: u32, game_id: i64) -> BoardSlot {
+        BoardSlot {
+            col,
+            game_id,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_game_put_back_keeps_all_until_the_next_import() {
+        let s = Setup::new();
+        let sc = s.shortcuts();
+        let path = s.put("Petit Planet", 5);
+        let id = sc.import(&path, None).unwrap().0.id;
+        let other = s.launcher_game("Hades II").id;
+        let board = {
+            let lib = s.lib.lock().unwrap();
+            lib.add_session(id, 100, 160).unwrap();
+            lib.add_tag(id, "gemütlich").unwrap();
+            board_with(&lib, &[id, other])
+        };
+
+        sc.put_back_all(|_, _| ()).unwrap();
+        assert_eq!(s.names(), ["Hades II"]);
+        {
+            let lib = s.lib.lock().unwrap();
+            assert!(lib.tags().unwrap().is_empty());
+            assert_eq!(lib.process_hints().unwrap().len(), 1);
+            let mut seen = lib.board(board.id).unwrap();
+            assert_eq!(seen.fields[0].slots, [slot(1, other)]);
+            // Saving what is seen does not take the place away.
+            seen.name = "Nacht".into();
+            lib.save_board(&seen).unwrap();
+        }
+
+        let (back, _) = sc.import(&path, None).unwrap();
+        assert_eq!((back.id, back.playtime_secs), (id, 60));
+        assert_eq!(back.tags, ["gemütlich"]);
+        assert!(Path::new(&back.shortcut_path).exists());
+        let lib = s.lib.lock().unwrap();
+        let after = lib.board(board.id).unwrap();
+        assert_eq!((&*after.name, &after.fields), ("Nacht", &board.fields));
+    }
+
+    #[test]
+    fn a_restored_backup_gets_its_shortcuts_from_the_desktop() {
+        let s = Setup::new();
+        let path = s.put("Petit Planet", 5);
+        let id = s.shortcuts().import(&path, None).unwrap().0.id;
+        let board = board_with(&s.lib.lock().unwrap(), &[id]);
+        let backups = Backups::new(s.tmp.path().join("backups"));
+        let saved = backups
+            .create(&s.lib.lock().unwrap(), Reason::Manual, 1)
+            .unwrap();
+        s.shortcuts().put_back(id).unwrap();
+        s.lib.lock().unwrap().delete_game(id).unwrap();
+        backups
+            .restore(&mut s.lib.lock().unwrap(), &saved.name, 2)
+            .unwrap();
+
+        let (game, _) = s.shortcuts().import(&path, None).unwrap();
+        assert_eq!((game.id, s.names().len()), (id, 1));
+        assert!(s.shortcuts().can_put_back(&game).unwrap());
+        let lib = s.lib.lock().unwrap();
+        assert_eq!(lib.board(board.id).unwrap(), board);
+        assert_eq!(s.importer.entries().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_launcher_brings_back_a_game_that_was_put_back() {
+        let s = Setup::new();
+        let path = s.put("Hades II", 1145350);
+        let id = s.shortcuts().import(&path, None).unwrap().0.id;
+        s.shortcuts().put_back(id).unwrap();
+        let lib = s.lib.lock().unwrap();
+        let found = InstalledGame {
+            platform: Platform::Steam,
+            platform_id: "1145350".into(),
+            name: "Hades II".into(),
+            install_dir: Some("D:/Hades II".into()),
+            process_exe: None,
+            store_platform: None,
+            exes: Vec::new(),
+            launch: Launch::Url {
+                url: "steam://rungameid/1145350".into(),
+            },
+        };
+        let (game, new) = lib.import_found(&[found]).unwrap().remove(0);
+        assert_eq!(
+            (game.id, new, game.source),
+            (id, false, GameSource::Connector)
+        );
+        assert!(game.launch_target.unwrap().contains("1145350"));
+        assert_eq!(lib.games().unwrap().len(), 1);
     }
 
     /// Until 0.5.0-dev.64 the import added launcher games a second time.

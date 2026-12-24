@@ -35,3 +35,20 @@ test("a stored key is not shown and can be removed", async ({ page, start }) => 
   await expect(page.getByText("API keys saved")).toBeVisible();
   expect((await calls(page, "save_keys"))[0].keys.steamgriddb).toBe("");
 });
+
+test("backups are shown by kind, older ones on request", async ({ page, start }) => {
+  const backup = (reason: string, createdAt: number) => ({ name: `${reason}-${createdAt}`, reason, createdAt, bytes: 2048 });
+  const list = [backup("daily", 400_000), backup("manual", 300_000), backup("daily", 200_000), backup("daily", 100_000)];
+  await start({ answers: { list_backups: list } });
+  await page.getByRole("button", { name: "Einstellungen" }).click();
+  const restore = page.getByRole("button", { name: /^Sicherung vom .* wiederherstellen$/ });
+  await expect(restore).toHaveCount(2);
+  await expect(page.getByText("Vor einem Update", { exact: true })).toBeVisible();
+  await expect(page.getByText("Noch keine", { exact: true })).toBeVisible();
+  await expect(page.getByText("Vor dem Wiederherstellen")).toBeHidden();
+
+  await page.getByRole("button", { name: "Tägliche Sicherung: ältere anzeigen" }).click();
+  await expect(restore).toHaveCount(4);
+  await restore.first().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/backups.png" });
+});

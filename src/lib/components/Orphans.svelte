@@ -30,7 +30,7 @@
   const adopt = (list: Orphan[]) =>
     run(list, async (ids) => {
       const r = await api.adoptShortcuts(ids);
-      for (const g of r.imported) app.upsert(g);
+      await app.welcome(r.imported);
       const done =
         r.imported.length === 1
           ? t("„{name}“ wieder in die Bibliothek aufgenommen", { name: r.imported[0].name })

@@ -12,7 +12,7 @@ impl Library {
     pub fn process_hints(&self) -> Result<Vec<ProcessHint>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, install_dir, process_exe FROM games")?;
+            .prepare("SELECT id, install_dir, process_exe FROM games WHERE away_since IS NULL")?;
         let rows = stmt
             .query_map([], |r| {
                 Ok(ProcessHint {

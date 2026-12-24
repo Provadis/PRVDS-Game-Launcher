@@ -194,7 +194,7 @@ impl Library {
     /// Games whose images were last checked before `before`, longest ago first.
     pub fn art_check_due(&self, before: i64) -> Result<Vec<i64>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id FROM games WHERE COALESCE(art_checked_at, 0) < ?1 \
+            "SELECT id FROM games WHERE COALESCE(art_checked_at, 0) < ?1 AND away_since IS NULL \
              ORDER BY COALESCE(art_checked_at, 0), id",
         )?;
         let ids = stmt

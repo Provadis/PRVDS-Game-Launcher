@@ -138,7 +138,7 @@
   }
 
   async function restoreAll() {
-    if (!confirm(t("Wirklich ALLE Verknüpfungen zurück auf den Desktop legen? Desktop-Spiele werden dabei samt ihren Bookmarks aus der Bibliothek entfernt."))) return;
+    if (!confirm(t("Wirklich ALLE Verknüpfungen zurück auf den Desktop legen? Desktop-Spiele verschwinden dabei aus der Bibliothek. Importierst du sie wieder, sind Spielzeit, Bookmarks und Plätze auf Boards wieder da."))) return;
     restoring = true;
     app.progress = null;
     // Otherwise the next start would tidy the launcher shortcuts away again.
@@ -362,7 +362,7 @@
 
   <section class="panel">
     <h2>{t("Alles rückgängig machen")}</h2>
-    <p class="muted">{t("Legt alle importierten Verknüpfungen zurück auf den Desktop und entfernt die Spiele aus der Bibliothek. Spiele aus den Launchern bleiben in der Bibliothek, nur ihre Verknüpfungen kommen zurück.")}</p>
+    <p class="muted">{t("Legt alle importierten Verknüpfungen zurück auf den Desktop und nimmt die Spiele aus der Bibliothek, bis du sie wieder importierst. Spiele aus den Launchern bleiben in der Bibliothek, nur ihre Verknüpfungen kommen zurück.")}</p>
     <div class="row">
       <button class="btn danger" onclick={restoreAll} disabled={restoring}><Icon name="undo" size={16} />{restoring ? (app.progress ? t("{done} von {total} zurückgelegt …", { ...app.progress }) : t("Wird zurückgelegt …")) : t("Alle zurück auf den Desktop")}</button>
     </div>
