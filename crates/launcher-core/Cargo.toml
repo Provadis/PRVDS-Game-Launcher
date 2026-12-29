@@ -21,7 +21,7 @@ open = "5"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
 [target.'cfg(windows)'.dependencies]
-winreg = "0.55"
+winreg = "0.56"
 keyring = { version = "3", features = ["windows-native"] }
 windows = { version = "0.101", features = [
   "Win32_Foundation",
